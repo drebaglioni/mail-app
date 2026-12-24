@@ -56,6 +56,7 @@ import type {
 } from "../shared/types";
 import type { ScopedAgentEvent, AgentProviderConfig } from "../shared/agent-types";
 import { mergeAndThreadSearchResults } from "./utils/searchResults";
+import { searchGmail } from "./utils/gmail-search";
 import type { EmailThread } from "./store";
 
 function decodeHtmlEntities(text: string): string {
@@ -273,37 +274,30 @@ function SearchResultsView() {
     [addEmails, setSelectedDraftId, setSelectedEmailId, setSelectedThreadId, setViewMode],
   );
 
-  const retryRemoteSearch = useCallback(() => {
-    if (!activeSearchQuery || !currentAccountId || !isOnline) return;
+  const retryRemoteSearch = useCallback(async () => {
+    const accountIds = currentAccountId ? [currentAccountId] : accounts.map((a) => a.id);
+    if (!activeSearchQuery || accountIds.length === 0 || !isOnline) return;
     const query = activeSearchQuery;
 
     // Reset to searching state
     useAppStore.getState().setRemoteSearching();
 
-    window.api.emails
-      .searchRemote(query, currentAccountId, 500)
-      .then(
-        (response: {
-          success: boolean;
-          data?: { emails: DashboardEmail[]; nextPageToken?: string };
-          error?: string;
-        }) => {
-          if (useAppStore.getState().activeSearchQuery !== query) return;
-          if (response.success && response.data) {
-            setRemoteSearchResults(response.data.emails);
-            useAppStore
-              .getState()
-              .setRemoteSearchNextPageToken(response.data.nextPageToken ?? null);
-          } else {
-            setRemoteSearchError(response.error || "Gmail search failed");
-          }
-        },
-      )
-      .catch((err: Error) => {
-        if (useAppStore.getState().activeSearchQuery !== query) return;
-        setRemoteSearchError(err.message || "Gmail search failed");
-      });
-  }, [activeSearchQuery, currentAccountId, isOnline, setRemoteSearchResults, setRemoteSearchError]);
+    const outcome = await searchGmail(query, accountIds, 500);
+    if (useAppStore.getState().activeSearchQuery !== query) return;
+    if (!outcome.ok) {
+      setRemoteSearchError(outcome.error);
+      return;
+    }
+    setRemoteSearchResults(outcome.emails);
+    useAppStore.getState().setRemoteSearchNextPageToken(outcome.nextPageToken);
+  }, [
+    activeSearchQuery,
+    currentAccountId,
+    accounts,
+    isOnline,
+    setRemoteSearchResults,
+    setRemoteSearchError,
+  ]);
 
   // Load more results from Gmail when scrolled to bottom
   const loadMoreResults = useCallback(() => {
@@ -2360,7 +2354,11 @@ function SnoozeOverlay() {
 
   const selectedEmail = emails.find((e) => e.id === selectedEmailId);
 
-  if (!showSnoozeMenu || !selectedEmail || !currentAccountId) return null;
+  // Snoozes belong to the account that owns the thread. currentAccountId is null
+  // in "All Inboxes", and a batch there can span several accounts.
+  const selectedAccountId = selectedEmail?.accountId ?? currentAccountId;
+
+  if (!showSnoozeMenu || !selectedEmail || !selectedAccountId) return null;
 
   // Determine if we're in batch mode (any multi-select, even 1 thread via 'x')
   const isBatchSnooze = selectedThreadIds.size > 0;
@@ -2380,7 +2378,7 @@ function SnoozeOverlay() {
         <SnoozeMenu
           emailId={selectedEmail.id}
           threadId={selectedEmail.threadId}
-          accountId={currentAccountId}
+          accountId={selectedAccountId}
           onSnooze={(snoozedEmail: SnoozedEmail) => {
             if (isBatchSnooze) {
               // Batch snooze: snooze all selected threads using the same snoozeUntil time
@@ -2420,7 +2418,7 @@ function SnoozeOverlay() {
                       id: `snooze-${tid}-${Date.now()}`,
                       emailId: thread.latestEmail.id,
                       threadId: tid,
-                      accountId: currentAccountId,
+                      accountId: thread.latestEmail.accountId ?? selectedAccountId,
                       snoozeUntil: snoozedEmail.snoozeUntil,
                       snoozedAt: snoozedEmail.snoozedAt,
                     });
@@ -2435,7 +2433,7 @@ function SnoozeOverlay() {
                 id: `snooze-batch-${Date.now()}`,
                 type: "snooze",
                 threadCount: threadIdsToSnooze.length,
-                accountId: currentAccountId,
+                accountId: selectedAccountId,
                 emails: [],
                 scheduledAt: Date.now(),
                 delayMs: 5000,
@@ -2446,8 +2444,9 @@ function SnoozeOverlay() {
               for (const tid of otherThreadIds) {
                 const thread = currentThreads.find((t) => t.threadId === tid);
                 if (thread) {
+                  const { id, accountId } = thread.latestEmail;
                   window.api.snooze
-                    .snooze(thread.latestEmail.id, tid, currentAccountId, snoozeUntil)
+                    .snooze(id, tid, accountId ?? selectedAccountId, snoozeUntil)
                     .catch((err: unknown) =>
                       console.error("Batch snooze failed for thread", tid, err),
                     );
@@ -2493,7 +2492,7 @@ function SnoozeOverlay() {
                 id: `snooze-${snoozedThreadId}-${Date.now()}`,
                 type: "snooze",
                 threadCount: 1,
-                accountId: currentAccountId,
+                accountId: selectedAccountId,
                 emails: [],
                 scheduledAt: Date.now(),
                 delayMs: 5000,

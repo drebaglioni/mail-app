@@ -2617,6 +2617,21 @@ class EmailDetailErrorBoundary extends React.Component<
   }
 }
 
+/**
+ * True when a message can be read with the thread scrolled to the top, so
+ * scrolling to it would only push the subject off screen. That holds for the
+ * first message (only the header is above it) and for any later one that
+ * starts in the upper half of the view.
+ */
+function isReadableFromTop(container: HTMLElement, message: Element): boolean {
+  if (container.querySelector("[data-email-id]") === message) return true;
+  const offset =
+    message.getBoundingClientRect().top -
+    container.getBoundingClientRect().top +
+    container.scrollTop;
+  return offset < container.clientHeight / 2;
+}
+
 export function EmailDetail({ isFullView = false }: EmailDetailProps) {
   const selectedEmailId = useAppStore((s) => s.selectedEmailId);
   return (
@@ -3165,7 +3180,9 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
     const container = scrollContainerRef.current;
     const el = container?.querySelector(`[data-email-id="${targetId}"]`);
     if (el && container) {
-      el.scrollIntoView({ behavior: "instant", block: "start" });
+      if (!isReadableFromTop(container, el)) {
+        el.scrollIntoView({ behavior: "instant", block: "start" });
+      }
       // Record anchor so we can preserve position when the full thread loads
       const elRect = el.getBoundingClientRect();
       const containerRect = container.getBoundingClientRect();
@@ -3190,7 +3207,8 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
     const containerRect = container.getBoundingClientRect();
     const currentOffset = elRect.top - containerRect.top + container.scrollTop;
     const diff = currentOffset - anchor.scrollOffset;
-    if (diff !== 0) {
+    const stillAtTop = container.scrollTop === 0 && isReadableFromTop(container, el);
+    if (diff !== 0 && !stillAtTop) {
       container.scrollTop += diff;
     }
     scrollAnchorRef.current = { emailId: anchor.emailId, scrollOffset: currentOffset };

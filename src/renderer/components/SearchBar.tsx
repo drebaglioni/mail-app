@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useAppStore } from "../store";
 import type { IpcResponse, DashboardEmail } from "../../shared/types";
 import { trackEvent } from "../services/posthog";
+import { mergeUniqueById, searchGmail } from "../utils/gmail-search";
 
 type SearchResult = {
   id: string;
@@ -68,16 +69,6 @@ function renderSnippet(snippet: string): React.ReactNode {
     }
     return <span key={i}>{decodeHtmlEntities(part)}</span>;
   });
-}
-
-function mergeUniqueById(lists: DashboardEmail[][]): DashboardEmail[] {
-  const seen = new Map<string, DashboardEmail>();
-  for (const list of lists) {
-    for (const email of list) {
-      if (!seen.has(email.id)) seen.set(email.id, email);
-    }
-  }
-  return Array.from(seen.values());
 }
 
 interface SearchBarProps {
@@ -151,6 +142,12 @@ export function SearchBar({ isOpen, onClose }: SearchBarProps) {
     }
   }, [isOpen]);
 
+  // In unified ("all inboxes") mode currentAccountId is null, so search every account.
+  const searchAccountIds = useMemo(
+    () => (currentAccountId ? [currentAccountId] : accounts.map((a) => a.id)),
+    [currentAccountId, accounts],
+  );
+
   // Debounced local FTS5 search (fast path)
   useEffect(() => {
     if (!query.trim()) {
@@ -185,53 +182,49 @@ export function SearchBar({ isOpen, onClose }: SearchBarProps) {
   // sent / all-mail hits the local INBOX-only DB doesn't have. Longer
   // debounce than local since each call is a Gmail API roundtrip.
   useEffect(() => {
-    if (!query.trim() || !currentAccountId || !isOnline) {
+    if (!query.trim() || searchAccountIds.length === 0 || !isOnline) {
       setRemoteResults([]);
+      setIsSearchingRemote(false);
       return;
     }
 
     let cancelled = false;
     const timer = setTimeout(async () => {
       setIsSearchingRemote(true);
-      try {
-        const response = await window.api.emails.searchRemote(query, currentAccountId, 20);
-        if (cancelled) return;
-        if (response.success && response.data) {
-          const converted: SearchResult[] = response.data.emails.map((e: DashboardEmail) => ({
-            id: e.id,
-            threadId: e.threadId,
-            accountId: e.accountId ?? currentAccountId,
-            subject: e.subject,
-            from: e.from,
-            to: e.to,
-            date: e.date,
-            snippet: e.snippet ?? "",
-            rank: 0,
-          }));
-          setRemoteResults(converted);
-        }
-      } catch (error) {
+      const outcome = await searchGmail(query, searchAccountIds, 20);
+      if (cancelled) return;
+      setIsSearchingRemote(false);
+      if (!outcome.ok) {
         // Non-fatal: dropdown still shows local results
-        console.error("Remote search failed:", error);
-      } finally {
-        if (!cancelled) setIsSearchingRemote(false);
+        console.error("Remote search failed:", outcome.error);
+        return;
       }
+      setRemoteResults(
+        outcome.emails.map((e) => ({
+          id: e.id,
+          threadId: e.threadId,
+          accountId: e.accountId,
+          subject: e.subject,
+          from: e.from,
+          to: e.to,
+          date: e.date,
+          snippet: e.snippet ?? "",
+          rank: 0,
+        })),
+      );
     }, 400);
 
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, currentAccountId, isOnline]);
+  }, [query, searchAccountIds, isOnline]);
 
   // Perform full Gmail search and show results (local + remote in parallel).
-  // In unified ("all inboxes") mode, currentAccountId is null and we fan out
-  // across every connected account, merging results by email id.
   const performFullSearch = useCallback(() => {
     if (!query.trim()) return;
 
-    const targetAccountIds = currentAccountId ? [currentAccountId] : accounts.map((a) => a.id);
-    if (targetAccountIds.length === 0) return;
+    if (searchAccountIds.length === 0) return;
 
     trackEvent("search_performed");
 
@@ -241,7 +234,7 @@ export function SearchBar({ isOpen, onClose }: SearchBarProps) {
 
     // Fire local search across every target account in parallel
     Promise.all(
-      targetAccountIds.map((accountId) =>
+      searchAccountIds.map((accountId) =>
         window.api.emails
           .search(query, accountId, 500)
           .then((r: IpcResponse<DashboardEmail[]>) => (r.success && r.data ? r.data : []))
@@ -260,70 +253,22 @@ export function SearchBar({ isOpen, onClose }: SearchBarProps) {
       });
 
     // Fire remote search (slow) across every target account in parallel.
-    // Pagination is per-account, so when fanning out across multiple accounts
-    // we don't expose a nextPageToken — users can refine the query for more results.
     if (isOnline) {
-      type RemoteOutcome =
-        | { ok: true; emails: DashboardEmail[]; next: string | undefined }
-        | { ok: false; error: string };
-      Promise.all(
-        targetAccountIds.map(
-          (accountId): Promise<RemoteOutcome> =>
-            window.api.emails
-              .searchRemote(query, accountId, 500)
-              .then(
-                (
-                  response: IpcResponse<{
-                    emails: DashboardEmail[];
-                    nextPageToken?: string;
-                  }>,
-                ): RemoteOutcome => {
-                  if (response.success) {
-                    return {
-                      ok: true,
-                      emails: response.data.emails,
-                      next: response.data.nextPageToken,
-                    };
-                  }
-                  return { ok: false, error: response.error || "Gmail search failed" };
-                },
-              )
-              .catch(
-                (err: unknown): RemoteOutcome => ({
-                  ok: false,
-                  error: err instanceof Error ? err.message : "Gmail search failed",
-                }),
-              ),
-        ),
-      )
-        .then((results) => {
-          if (useAppStore.getState().activeSearchQuery !== query) return;
-          const successes = results.filter((r): r is Extract<RemoteOutcome, { ok: true }> => r.ok);
-          if (successes.length === 0) {
-            const firstError = results.find(
-              (r): r is Extract<RemoteOutcome, { ok: false }> => !r.ok,
-            );
-            setRemoteSearchError(firstError ? firstError.error : "Gmail search failed");
-            return;
-          }
-          setRemoteSearchResults(mergeUniqueById(successes.map((r) => r.emails)));
-          useAppStore
-            .getState()
-            .setRemoteSearchNextPageToken(
-              targetAccountIds.length === 1 ? (successes[0].next ?? null) : null,
-            );
-        })
-        .catch((error: unknown) => {
-          if (useAppStore.getState().activeSearchQuery !== query) return;
-          setRemoteSearchError(error instanceof Error ? error.message : "Gmail search failed");
-        });
+      void searchGmail(query, searchAccountIds, 500).then((outcome) => {
+        if (useAppStore.getState().activeSearchQuery !== query) return;
+        if (!outcome.ok) {
+          setRemoteSearchError(outcome.error);
+          return;
+        }
+        setRemoteSearchResults(outcome.emails);
+        useAppStore.getState().setRemoteSearchNextPageToken(outcome.nextPageToken);
+      });
     } else {
       setRemoteSearchResults([]);
     }
   }, [
     query,
-    currentAccountId,
-    accounts,
+    searchAccountIds,
     isOnline,
     setActiveSearch,
     setRemoteSearchResults,

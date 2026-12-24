@@ -256,9 +256,11 @@ function UndoActionToastItem({ item }: { item: UndoActionItem }) {
         if (item.snoozedThreadIds) {
           const store = useAppStore.getState();
           for (const threadId of item.snoozedThreadIds) {
+            // A batch from "All Inboxes" can span accounts, so use each thread's own.
+            const accountId = store.snoozedThreads.get(threadId)?.accountId ?? item.accountId;
             store.removeSnoozedThread(threadId);
             api()
-              .snooze.unsnooze(threadId, item.accountId)
+              .snooze.unsnooze(threadId, accountId)
               .catch((err: unknown) => {
                 console.error("Failed to unsnooze:", err);
               });

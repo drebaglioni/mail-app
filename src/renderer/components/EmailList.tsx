@@ -1,4 +1,12 @@
-import React, { useEffect, useRef, useCallback, useMemo, useDeferredValue, memo } from "react";
+import React, {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useCallback,
+  useMemo,
+  useDeferredValue,
+  memo,
+} from "react";
 import type { InboxDensity, SnoozedEmail, DashboardEmail, LocalDraft } from "../../shared/types";
 import { useAppStore, useSplitFilteredThreads, type EmailThread } from "../store";
 import { EmailRow } from "./EmailRow";
@@ -645,6 +653,12 @@ function EmailListImpl() {
     initialOffset:
       initialSelectedIdx > 0 ? Math.max(0, initialSelectedIdx * rowHeight - 300) : undefined,
   });
+
+  // The virtualizer caches row sizes, so a density change needs an explicit
+  // re-measure. Without it the rows shrink but keep their old spacing.
+  useLayoutEffect(() => {
+    virtualizer.measure();
+  }, [rowHeight, virtualizer]);
 
   // Scroll selected thread into view when selection changes (not on mount —
   // initialOffset handles that). items and virtualizer are read from the closure

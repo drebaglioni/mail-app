@@ -21,15 +21,16 @@ let mainWindow: BrowserWindow | null = null;
 // Check if running in test/headless mode
 const isTestMode = process.env.NODE_ENV === "test" || process.env.EXO_HEADLESS === "true";
 
-// Resolve initial background color from persisted theme to prevent white flash
+// Resolve initial background color from persisted theme to prevent a flash on
+// launch. Must match --exo-bg-app in src/renderer/styles/index.css.
 function getInitialBackgroundColor(): string {
   try {
     const config = getConfig();
     const theme = config.theme || "system";
     const isDark = theme === "dark" || (theme === "system" && nativeTheme.shouldUseDarkColors);
-    return isDark ? "#111827" : "#f3f4f6"; // gray-900 / gray-100
+    return isDark ? "#030303" : "#f3eee6";
   } catch {
-    return "#f3f4f6"; // default to light
+    return "#f3eee6"; // default to light
   }
 }
 
