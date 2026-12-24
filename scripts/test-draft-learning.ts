@@ -310,7 +310,7 @@ async function runTestCase(anthropic: Anthropic, tc: TestCase): Promise<{
   const prompt = buildPrompt(tc);
 
   const stream = anthropic.messages.stream({
-    model: "claude-opus-4-20250514",
+    model: "claude-opus-4-7",
     max_tokens: 16000,
     thinking: {
       type: "enabled",

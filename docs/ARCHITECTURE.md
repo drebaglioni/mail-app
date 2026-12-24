@@ -151,8 +151,8 @@ src/main/agents/
 
 ## Infrastructure
 
-### AnthropicService (`src/main/services/anthropic-service.ts`)
-All Claude API calls go through `createMessage()`. Provides:
+### LLM service (`src/main/services/llm-service.ts`)
+All Claude and Ollama API calls go through `createMessage()`; `llm-router.ts` sits in front of it and picks Codex or Anthropic. Provides:
 - Exponential backoff retry on rate limits, server errors, connection errors
 - Per-call cost tracking in `llm_calls` table (model-aware pricing)
 - Caller attribution (which service made the call)

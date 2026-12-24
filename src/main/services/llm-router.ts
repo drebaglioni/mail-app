@@ -3,7 +3,7 @@ import type {
   Message,
 } from "@anthropic-ai/sdk/resources/messages";
 import { createLogger } from "./logger";
-import { createMessage as createAnthropicMessage, recordStreamingCall } from "./anthropic-service";
+import { createMessage as createAnthropicMessage, recordStreamingCall } from "./llm-service";
 import { runCodexExec } from "./codex-service";
 
 const log = createLogger("llm-router");
@@ -18,7 +18,7 @@ interface CreateOptions {
   /**
    * Optional per-call provider override propagated by upstream's multi-provider
    * routing. The router itself still decides Codex vs Anthropic; this is
-   * forwarded to anthropic-service so it can pick Anthropic vs Ollama.
+   * forwarded to llm-service so it can pick Anthropic vs Ollama.
    */
   provider?: "anthropic" | "ollama-cloud";
 }

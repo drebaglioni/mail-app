@@ -23,12 +23,13 @@ import {
 } from "../../shared/types";
 import { resetAnalyzer } from "./analysis.ipc";
 import { resetArchiveReadyAnalyzer } from "./archive-ready.ipc";
-import { resetClient, getUsageStats, getCallHistory } from "../services/anthropic-service";
 import { getCodexAuthStatus, testCodexConnection } from "../services/codex-service";
-// Upstream's llm-service handles Ollama provider routing. Imported only for
-// setOllamaConfig so the existing settings UI can wire keys; cost tracking
-// continues to flow through anthropic-service.
-import { setOllamaConfig } from "../services/llm-service";
+import {
+  resetClient,
+  getUsageStats,
+  getCallHistory,
+  setOllamaConfig,
+} from "../services/llm-service";
 import { prefetchService } from "../services/prefetch-service";
 import { agentCoordinator } from "../agents/agent-coordinator";
 import {

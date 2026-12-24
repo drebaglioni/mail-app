@@ -25,6 +25,7 @@ import {
   getDatabase,
 } from "../db";
 import { parseJsonArray, normalizeScope } from "./memory-learner-utils";
+import { MODEL_TIER_IDS } from "../../shared/types";
 import type {
   Memory,
   MemoryScope,
@@ -37,15 +38,15 @@ import { createLogger } from "./logger";
 const log = createLogger("draft-edit-learner");
 
 /**
- * Whether Anthropic credentials are available. The draft-edit learner uses
- * `messages.stream` with extended thinking — both Anthropic-specific. For
- * Ollama-only users we skip the learner entirely so it doesn't crash trying
- * to construct an Anthropic client without a key.
+ * Whether llm-router has a provider it can send the learner's calls to. Codex
+ * needs no API key, so only a missing Anthropic key on the Anthropic path
+ * means we should skip.
  */
-function hasAnthropicCredentials(): boolean {
+function canCallLlm(): boolean {
   if (process.env.ANTHROPIC_API_KEY) return true;
   try {
-    return !!getConfig().anthropicApiKey;
+    const config = getConfig();
+    return config.aiProvider === "codex" || !!config.anthropicApiKey;
   } catch {
     return false;
   }
@@ -180,7 +181,7 @@ async function analyzeDraftEdit(params: {
 
   const response = await createMessage(
     {
-      model: "claude-opus-4-20250514",
+      model: MODEL_TIER_IDS.opus,
       max_tokens: 16000,
       messages: [
         {
@@ -323,7 +324,7 @@ Respond with ONLY the JSON array, no other text.`,
 
 /**
  * Match new observations against existing draft memories.
- * Uses Claude Haiku to determine which observations match existing draft memories.
+ * Uses an LLM to determine which observations match existing draft memories.
  * Returns mapping of observation index → matched draft memory ID (or null for new).
  */
 async function matchDraftMemories(
@@ -332,7 +333,7 @@ async function matchDraftMemories(
 ): Promise<Array<{ observationIndex: number; matchedDraftMemoryId: string | null }>> {
   const response = await createMessage(
     {
-      model: "claude-sonnet-4-5-20250929",
+      model: MODEL_TIER_IDS.sonnet,
       max_tokens: 1024,
       messages: [
         {
@@ -403,15 +404,14 @@ export async function filterAgainstPromotedMemories(
     return observations;
   }
 
-  // Anthropic-only path (uses Claude-specific streaming + thinking elsewhere).
-  if (!hasAnthropicCredentials()) {
-    log.info("[DraftEditLearner] No Anthropic credentials — skipping filter");
+  if (!canCallLlm()) {
+    log.info("[DraftEditLearner] No LLM provider configured — skipping filter");
     return observations;
   }
 
   const response = await createMessage(
     {
-      model: "claude-sonnet-4-5-20250929",
+      model: MODEL_TIER_IDS.sonnet,
       max_tokens: 1024,
       messages: [
         {
@@ -507,15 +507,15 @@ export async function consolidateMemoryScopes(
     return { action: "save", deletedIds: [], createdGlobal: null, coveringMemoryId: null };
   }
 
-  // Anthropic-only path. Without an Anthropic key, treat the candidate as new.
-  if (!hasAnthropicCredentials()) {
-    log.info("[DraftEditLearner] No Anthropic credentials — skipping consolidate");
+  // With no provider to ask, treat the candidate as new.
+  if (!canCallLlm()) {
+    log.info("[DraftEditLearner] No LLM provider configured — skipping consolidate");
     return { action: "save", deletedIds: [], createdGlobal: null, coveringMemoryId: null };
   }
 
   const response = await createMessage(
     {
-      model: "claude-sonnet-4-5-20250929",
+      model: MODEL_TIER_IDS.sonnet,
       max_tokens: 1024,
       messages: [
         {
@@ -672,10 +672,8 @@ export async function learnFromDraftEdit(params: {
   sentBodyHtml: string;
   sentBodyText?: string;
 }): Promise<DraftEditLearnResult | null> {
-  // The full edit-learning pipeline depends on Anthropic-specific features
-  // (extended thinking via `messages.stream`). Skip cleanly for Ollama-only users.
-  if (!hasAnthropicCredentials()) {
-    log.info("[DraftEditLearner] No Anthropic credentials — skipping learn");
+  if (!canCallLlm()) {
+    log.info("[DraftEditLearner] No LLM provider configured — skipping learn");
     return null;
   }
   const { threadId, accountId, sentBodyHtml } = params;
@@ -713,7 +711,7 @@ export async function learnFromDraftEdit(params: {
   log.info(
     `[DraftEditLearner] Original draft: ${originalDraft.length} chars, sent text: ${sentPlainText.length} chars`,
   );
-  log.info(`[DraftEditLearner] Calling Claude to analyze edit for ${senderEmail}...`);
+  log.info(`[DraftEditLearner] Calling LLM to analyze edit for ${senderEmail}...`);
 
   // 5. Analyze the delta — extract observations (relaxed bar, no dedup against real memories)
   const observations = await analyzeDraftEdit({

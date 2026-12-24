@@ -58,7 +58,7 @@ E2E tests run in parallel. Each Playwright worker gets an isolated database via 
 
 ### AnthropicService Mock (`tests/mocks/anthropic-api-mock.ts`)
 
-For unit-testing services that call Claude through `AnthropicService`:
+For unit-testing services that call Claude through `llm-service`:
 
 ```typescript
 import {
@@ -67,7 +67,7 @@ import {
   resetAnthropicMock,
   MockAnthropic,
 } from "../mocks/anthropic-api-mock";
-import { _setClientForTesting } from "../../src/main/services/anthropic-service";
+import { _setClientForTesting } from "../../src/main/services/llm-service";
 
 // In test setup:
 _setClientForTesting(new MockAnthropic());

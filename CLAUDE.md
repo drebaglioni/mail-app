@@ -351,7 +351,7 @@ Run them with `npm run test:problematic` for debugging.
 
 ## Infrastructure
 
-### AnthropicService (`src/main/services/anthropic-service.ts`)
+### LLM service (`src/main/services/llm-service.ts`)
 All LLM calls go through `createMessage()`. Handles retry with exponential backoff on rate limits / server errors, records every call to `llm_calls` table for cost tracking (model-aware pricing), and supports caller attribution. For testing, use `_setClientForTesting()` to inject a mock client.
 
 ### Logger (`src/main/services/logger.ts`)

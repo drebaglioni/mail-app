@@ -19,25 +19,20 @@ import type {
 import type { LlmProvider } from "../../shared/types";
 import { createLogger } from "./logger";
 import { randomUUID } from "crypto";
-import { _setClientForTesting as _setAnthropicServiceClientForTesting } from "./anthropic-service";
 
 const log = createLogger("llm");
 
-// Approximate pricing per million tokens. Last updated: 2026-03-29.
+// Approximate pricing per million tokens. Last updated: 2026-12-24.
 // These are approximate and will drift as Anthropic updates pricing.
 // TODO: Make updatable without code changes (config file or API).
 const PRICING: Record<
   string,
   { input: number; output: number; cacheRead: number; cacheWrite: number }
 > = {
-  "claude-opus-4-20250514": { input: 15.0, output: 75.0, cacheRead: 1.5, cacheWrite: 18.75 },
-  "claude-opus-4-6": { input: 15.0, output: 75.0, cacheRead: 1.5, cacheWrite: 18.75 },
-  "claude-sonnet-4-20250514": { input: 3.0, output: 15.0, cacheRead: 0.3, cacheWrite: 3.75 },
-  "claude-sonnet-4-5-20250929": { input: 3.0, output: 15.0, cacheRead: 0.3, cacheWrite: 3.75 },
-  "claude-haiku-4-5-20251001": { input: 0.8, output: 4.0, cacheRead: 0.08, cacheWrite: 1.0 },
-  // Older model IDs that may still be in use
-  "claude-3-5-sonnet-20241022": { input: 3.0, output: 15.0, cacheRead: 0.3, cacheWrite: 3.75 },
-  "claude-3-5-haiku-20241022": { input: 0.8, output: 4.0, cacheRead: 0.08, cacheWrite: 1.0 },
+  "claude-opus-4-6": { input: 5.0, output: 25.0, cacheRead: 0.5, cacheWrite: 6.25 },
+  "claude-opus-4-7": { input: 5.0, output: 25.0, cacheRead: 0.5, cacheWrite: 6.25 },
+  "claude-sonnet-4-6": { input: 3.0, output: 15.0, cacheRead: 0.3, cacheWrite: 3.75 },
+  "claude-haiku-4-5-20251001": { input: 1.0, output: 5.0, cacheRead: 0.1, cacheWrite: 1.25 },
 };
 
 // Default pricing for unknown models (use Sonnet pricing as a reasonable middle)
@@ -118,9 +113,6 @@ let _defaultClient: Anthropic | null = null;
  */
 export function _setClientForTesting(client: unknown): void {
   _anthropicClient = client as Anthropic;
-  // Also wire the same mock into anthropic-service so callers that go through
-  // llm-router (and on to anthropic-service directly) see the same mock.
-  _setAnthropicServiceClientForTesting(client);
 }
 
 /**
@@ -247,6 +239,9 @@ function calculateCostCents(
   cacheReadTokens: number,
   cacheCreateTokens: number,
 ): number {
+  // Codex runs on the user's subscription, so there is no per-token cost to report.
+  if (model.startsWith("codex:")) return 0;
+
   const pricing = PRICING[model] || DEFAULT_PRICING;
   // input_tokens from the API already excludes cache tokens — they're separate fields
   const inputCost = (inputTokens * pricing.input) / 1_000_000;

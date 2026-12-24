@@ -17,8 +17,10 @@ import {
   setAnthropicServiceDb,
   getUsageStats,
   getCallHistory,
+  recordStreamingCall,
   type LlmCallRecord,
 } from "../../src/main/services/llm-service";
+import { createMessage as createRoutedMessage } from "../../src/main/services/llm-router";
 
 const require = createRequire(import.meta.url);
 
@@ -325,6 +327,23 @@ test.describe("AnthropicService", () => {
     expect(history[0].caller).toBe("third");
     expect(history[1].caller).toBe("second");
     expect(history[2].caller).toBe("first");
+  });
+
+  test("calls made through llm-router show up in usage stats", async () => {
+    const { client } = createMockClient("success");
+    _setClientForTesting(client);
+
+    await createRoutedMessage(makeTestParams(), { caller: "routed" });
+
+    expect(getUsageStats().byCaller).toEqual([
+      expect.objectContaining({ caller: "routed", calls: 1 }),
+    ]);
+  });
+
+  test("Codex calls are counted but cost nothing", () => {
+    recordStreamingCall("codex:gpt-5.5", "routed", { input_tokens: 1000, output_tokens: 1000 }, 5);
+
+    expect(getUsageStats().today).toEqual({ totalCalls: 1, totalCostCents: 0 });
   });
 
   test("getUsageStats returns zeroes when no calls recorded", () => {

@@ -199,7 +199,7 @@ async function main() {
     const prompt = buildPrompt(tc);
     try {
       const stream = anthropic.messages.stream({
-        model: "claude-opus-4-20250514",
+        model: "claude-opus-4-7",
         max_tokens: 16000,
         thinking: { type: "enabled", budget_tokens: 10000 },
         messages: [{ role: "user", content: prompt }],

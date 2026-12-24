@@ -30,6 +30,7 @@ import {
 } from "../db";
 import { consolidateMemoryScopes, filterAgainstPromotedMemories } from "./draft-edit-learner";
 import { parseJsonArray, normalizeScope, CONSUMER_DOMAINS } from "./memory-learner-utils";
+import { MODEL_TIER_IDS } from "../../shared/types";
 import type { Memory, MemoryScope, DraftMemory } from "../../shared/types";
 import { createLogger } from "./logger";
 
@@ -300,7 +301,7 @@ async function analyzeOverride(override: AnalysisOverride): Promise<AnalysisObse
 
   const response = await createMessage(
     {
-      model: isOllama ? ollamaModel : "claude-sonnet-4-6",
+      model: isOllama ? ollamaModel : MODEL_TIER_IDS.sonnet,
       max_tokens: 2048,
       messages: [
         {
@@ -401,7 +402,7 @@ async function matchAnalysisDraftMemories(
 
   const response = await createMessage(
     {
-      model: isOllama ? ollamaModel : "claude-sonnet-4-5-20250929",
+      model: isOllama ? ollamaModel : MODEL_TIER_IDS.sonnet,
       max_tokens: 1024,
       messages: [
         {
@@ -464,7 +465,7 @@ async function classifyScope(
 
   const response = await createMessage(
     {
-      model: isOllama ? ollamaModel : "claude-haiku-4-5-20251001",
+      model: isOllama ? ollamaModel : MODEL_TIER_IDS.haiku,
       max_tokens: 256,
       messages: [
         {
