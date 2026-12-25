@@ -380,6 +380,15 @@ CREATE INDEX IF NOT EXISTS idx_emails_account ON emails(account_id);
 -- Covering index for buildMergeCache (see db/index.ts) — keeps the per-account
 -- merge cache rebuild served from index pages instead of row lookups.
 CREATE INDEX IF NOT EXISTS idx_emails_merge_cover ON emails(account_id, thread_id, message_id, in_reply_to);
+-- Covering index for the email list queries (getInboxEmails, getSentEmails,
+-- getAllEmails). body is stored ahead of snippet, date and label_ids, so without
+-- this SQLite reads through every message's full text just to check its labels.
+-- KEEP IN SYNC: every emails column those queries select must be listed here, or
+-- they silently fall back to the slow path.
+CREATE INDEX IF NOT EXISTS idx_emails_list_cover ON emails(
+  account_id, id, thread_id, subject, from_address, to_address, cc_address, bcc_address,
+  snippet, date, label_ids, attachments, message_id, in_reply_to, archive_kept
+);
 CREATE INDEX IF NOT EXISTS idx_analyses_needs_reply ON analyses(needs_reply);
 CREATE INDEX IF NOT EXISTS idx_drafts_status ON drafts(status);
 CREATE INDEX IF NOT EXISTS idx_sent_to_address ON sent_emails(to_address);

@@ -502,6 +502,8 @@ export function getInboxEmails(accountId?: string): DashboardEmail[] {
 
   // Two-query approach: fast inbox query + targeted sent query, merged in JS.
   // A single query with a subquery for sent-in-inbox-threads is O(n²) in SQLite.
+  // KEEP IN SYNC with idx_emails_list_cover: a column missing there makes this
+  // read every message's full text again.
   const selectCols = `
       e.id, e.account_id as accountId, e.thread_id as threadId, e.subject, e.from_address as "from",
       e.to_address as "to", e.cc_address as "cc", e.bcc_address as "bcc", '' as body, e.snippet, e.date, e.label_ids as labelIds, e.attachments as attachmentsJson,
