@@ -949,12 +949,7 @@ function ThreadMessage({
   // Format date
   const formatDate = (dateStr: string) => {
     try {
-      const date = new Date(dateStr);
-      return date.toLocaleDateString(undefined, {
-        month: "numeric",
-        day: "numeric",
-        year: "numeric",
-      });
+      return messageDateFormat.format(new Date(dateStr));
     } catch {
       return dateStr;
     }
@@ -2617,6 +2612,13 @@ class EmailDetailErrorBoundary extends React.Component<
   }
 }
 
+// Shared because creating a formatter is slow and every message needs one.
+const messageDateFormat = new Intl.DateTimeFormat(undefined, {
+  month: "numeric",
+  day: "numeric",
+  year: "numeric",
+});
+
 /**
  * True when a message can be read with the thread scrolled to the top, so
  * scrolling to it would only push the subject off screen. That holds for the
@@ -3110,7 +3112,10 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
       if (!nextThread) break;
 
       const targetEmail = nextThread.latestEmail;
-      const strippedBody = targetEmail.body ? stripLargeDataUris(targetEmail.body, !isDark) : "";
+      // Not loaded yet. The cache is keyed by email id, so precomputing now
+      // would store the result for an empty message.
+      if (!targetEmail.body) continue;
+      const strippedBody = stripLargeDataUris(targetEmail.body, !isDark);
       const isRich = isHtmlContent(strippedBody) && hasRichBackground(strippedBody);
       const useLightMode = !isDark || isRich;
 

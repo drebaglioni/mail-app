@@ -562,43 +562,6 @@ function SearchResultsView() {
 }
 
 /**
- * After the inbox loads with body-less emails, backfill bodies in batches
- * so they're ready when the user clicks an email. Each batch is small enough
- * (~50 IDs → ~10-20ms) that it doesn't block the main thread.
- *
- * If called while a previous prefetch is still running, the previous one is
- * cancelled to avoid redundant IPC calls.
- */
-let activePrefetchController: AbortController | null = null;
-
-async function prefetchEmailBodies(emailIds: string[]): Promise<void> {
-  // Cancel any in-flight prefetch run
-  activePrefetchController?.abort();
-  const controller = new AbortController();
-  activePrefetchController = controller;
-
-  const BATCH_SIZE = 50;
-  const BATCH_DELAY_MS = 50;
-
-  for (let i = 0; i < emailIds.length; i += BATCH_SIZE) {
-    if (controller.signal.aborted) return;
-    const batch = emailIds.slice(i, i + BATCH_SIZE);
-    const result = (await window.api.sync.prefetchBodies(batch)) as {
-      success: boolean;
-      data?: Array<{ id: string; body: string }>;
-    };
-    if (controller.signal.aborted) return;
-    if (result.success && result.data) {
-      bufferUpdateEmails(result.data.map(({ id, body }) => ({ emailId: id, changes: { body } })));
-    }
-    // Yield to the event loop between batches to keep the UI responsive
-    if (i + BATCH_SIZE < emailIds.length) {
-      await new Promise((resolve) => setTimeout(resolve, BATCH_DELAY_MS));
-    }
-  }
-}
-
-/**
  * Bottom-left toast that surfaces transient errors set via `useAppStore.setError`.
  * Auto-dismisses after 8s. Currently consumed by the block-sender flow (silent
  * failure was flagged by agentic-verify); other call sites still log to console
@@ -646,6 +609,7 @@ export default function App() {
   const composeState = useAppStore((s) => s.composeState);
   const isSearchOpen = useAppStore((s) => s.isSearchOpen);
   const isCommandPaletteOpen = useAppStore((s) => s.isCommandPaletteOpen);
+  const showSnoozeMenu = useAppStore((s) => s.showSnoozeMenu);
   const isFindBarOpen = useAppStore((s) => s.isFindBarOpen);
   const isAgentPaletteOpen = useAppStore((s) => s.isAgentPaletteOpen);
   const viewMode = useAppStore((s) => s.viewMode);
@@ -940,11 +904,6 @@ export default function App() {
             // concurrently via sync:new-emails → bufferAddEmails. A full
             // replace would wipe those progressive adds with a partial DB snapshot.
             addEmails(allEmails);
-            // Backfill bodies in the background — emails were loaded without
-            // body content to avoid blocking the main thread on SQLite overflow reads.
-            prefetchEmailBodies(allEmails.map((e) => e.id)).catch((err) =>
-              console.error("Body prefetch failed:", err),
-            );
           }
           if (allSentEmails.length > 0) {
             setSentEmails(allSentEmails);
@@ -1501,7 +1460,6 @@ export default function App() {
         // every other account's emails from the store — fine when there
         // was only one account, broken when more than one is loaded.
         useAppStore.getState().replaceEmailsForAccount(currentAccountId, result.data);
-        prefetchEmailBodies(result.data.map((e: DashboardEmail) => e.id)).catch(console.error);
         return result.data;
       }
       throw new Error(result.error);
@@ -1587,7 +1545,6 @@ export default function App() {
         const result = await window.api.sync.getEmails(aid);
         if (result.success && result.data) {
           useAppStore.getState().replaceEmailsForAccount(aid, result.data);
-          prefetchEmailBodies(result.data.map((e: DashboardEmail) => e.id)).catch(console.error);
         }
         await reloadSentEmailsForAccount(aid);
       }),
@@ -1630,7 +1587,6 @@ export default function App() {
             .emails.filter((e) => e.accountId !== accountId);
           const loadedEmails = er.data as DashboardEmail[];
           setEmails([...otherAccountEmails, ...loadedEmails]);
-          prefetchEmailBodies(loadedEmails.map((e) => e.id)).catch(console.error);
         }
 
         // Load sent emails
@@ -1730,7 +1686,6 @@ export default function App() {
         .then((result: IpcResponse<DashboardEmail[]>) => {
           if (result.success && result.data) {
             useAppStore.getState().replaceEmailsForAccount(aid, result.data);
-            prefetchEmailBodies(result.data.map((e: DashboardEmail) => e.id)).catch(console.error);
           }
         })
         .catch(console.error);
@@ -2271,10 +2226,8 @@ export default function App() {
         {activeSearchQuery && viewMode !== "full" && <SearchResultsView />}
 
         {/* Split mode: dense email list — kept mounted (hidden) in full mode AND
-           during search to preserve useMemo caches (useThreadedEmails,
-           useSplitFilteredThreads). Unmounting destroys the caches, so returning
-           from search or full view forces a full recompute of groupByThread +
-           categorization for 2500+ emails before the UI responds. */}
+           during search, so going back is instant and keeps the scroll position,
+           and so useBodyPreload keeps running while reading. */}
         <div
           className={viewMode === "split" && !activeSearchQuery ? "flex-1 flex flex-col" : ""}
           style={{ display: viewMode === "split" && !activeSearchQuery ? undefined : "none" }}
@@ -2292,19 +2245,20 @@ export default function App() {
       {/* Search Modal */}
       <SearchBar isOpen={isSearchOpen} onClose={closeSearch} />
 
-      {/* Command Palette */}
-      <CommandPalette
-        isOpen={isCommandPaletteOpen}
-        onClose={() => {
-          closeCommandPalette();
-          // When closing a palette while compose is open, the palette's input is
-          // removed and focus falls to <body>. Restore focus to the compose editor
-          // so the next Escape properly closes compose via its container handler.
-          if (composeState?.isOpen) {
-            setTimeout(() => document.querySelector<HTMLElement>(".ProseMirror")?.focus(), 0);
-          }
-        }}
-      />
+      {/* Command Palette — mounted only while open, since it subscribes to the whole store */}
+      {isCommandPaletteOpen && (
+        <CommandPalette
+          onClose={() => {
+            closeCommandPalette();
+            // When closing a palette while compose is open, the palette's input is
+            // removed and focus falls to <body>. Restore focus to the compose editor
+            // so the next Escape properly closes compose via its container handler.
+            if (composeState?.isOpen) {
+              setTimeout(() => document.querySelector<HTMLElement>(".ProseMirror")?.focus(), 0);
+            }
+          }}
+        />
+      )}
 
       {/* Agent Command Palette */}
       <AgentCommandPalette
@@ -2329,8 +2283,8 @@ export default function App() {
         <GlobalErrorToast />
       </div>
 
-      {/* Global Snooze Menu Overlay */}
-      <SnoozeOverlay />
+      {/* Global Snooze Menu Overlay — mounted only while open, since it subscribes to the whole store */}
+      {showSnoozeMenu && <SnoozeOverlay />}
     </div>
   );
 }
@@ -2348,7 +2302,6 @@ function SnoozeOverlay() {
     clearSelectedThreads,
     addUndoAction,
   } = useAppStore();
-  const showSnoozeMenu = useAppStore((s) => s.showSnoozeMenu);
   const setShowSnoozeMenu = useAppStore((s) => s.setShowSnoozeMenu);
   const { threads: currentThreads } = useThreadedEmails();
 
@@ -2358,7 +2311,7 @@ function SnoozeOverlay() {
   // in "All Inboxes", and a batch there can span several accounts.
   const selectedAccountId = selectedEmail?.accountId ?? currentAccountId;
 
-  if (!showSnoozeMenu || !selectedEmail || !selectedAccountId) return null;
+  if (!selectedEmail || !selectedAccountId) return null;
 
   // Determine if we're in batch mode (any multi-select, even 1 thread via 'x')
   const isBatchSnooze = selectedThreadIds.size > 0;

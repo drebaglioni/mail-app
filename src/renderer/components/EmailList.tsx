@@ -23,6 +23,7 @@ import { draftBodyToHtml } from "../../shared/draft-utils";
 import { draftMatchesSplit } from "../utils/split-conditions";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { PixelWave } from "./PixelWave";
+import { useBodyPreload } from "../hooks/useBodyPreload";
 
 /** Check if bodyHtml already contains rich formatting tags (from TipTap or draftBodyToHtml).
  *  If so, use it directly instead of re-converting from bodyText. */
@@ -76,6 +77,9 @@ function getDraftSourceSnippet(
   );
   return latestReceivedEmail?.snippet ?? findLatestByDate(threadEmails)?.snippet;
 }
+
+// How many threads either side of the selected one to load bodies for.
+const PRELOAD_NEIGHBORS = 10;
 
 const densityOrder: InboxDensity[] = ["default", "compact"];
 const densityLabels: Record<InboxDensity, string> = {
@@ -660,6 +664,27 @@ function EmailListImpl() {
     virtualizer.measure();
   }, [rowHeight, virtualizer]);
 
+  // The list stays mounted but hidden while an email is open, so the rows on
+  // screen aren't enough: also cover the ones J and K would move to.
+  const virtualRows = virtualizer.getVirtualItems();
+  const selectedIdx = selectedThreadId
+    ? threads.findIndex((t) => t.threadId === selectedThreadId)
+    : -1;
+  useBodyPreload([
+    ...new Set([
+      ...virtualRows.flatMap(({ index }) => {
+        const item = items[index];
+        return item?.type === "thread" ? [item.thread] : [];
+      }),
+      ...(selectedIdx === -1
+        ? []
+        : threads.slice(
+            Math.max(0, selectedIdx - PRELOAD_NEIGHBORS),
+            selectedIdx + PRELOAD_NEIGHBORS + 1,
+          )),
+    ]),
+  ]);
+
   // Scroll selected thread into view when selection changes (not on mount —
   // initialOffset handles that). items and virtualizer are read from the closure
   // and are always fresh for the render where selectedThreadId changed.
@@ -880,7 +905,7 @@ function EmailListImpl() {
               position: "relative",
             }}
           >
-            {virtualizer.getVirtualItems().map((virtualRow) => {
+            {virtualRows.map((virtualRow) => {
               const item = items[virtualRow.index];
               if (item.type === "draft") {
                 return (

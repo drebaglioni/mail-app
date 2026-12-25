@@ -1,5 +1,5 @@
-import { useMemo } from "react";
 import { create } from "zustand";
+import { createSelector } from "reselect";
 import { clearPendingLabelUpdates } from "../hooks-bridge";
 import { applyOptimisticReads, addOptimisticReads } from "../optimistic-reads";
 import type {
@@ -71,8 +71,8 @@ export type ComposeState = {
 //
 // KEEP IN SYNC: EmailRow's memo comparator (src/renderer/components/EmailRow.tsx)
 // does field-level equality on this type to skip re-renders when only the
-// thread *object identity* changed (groupByThread rebuilds these on every
-// emails mutation). If you add a field here that EmailRow renders, add the
+// thread *object identity* changed (groupByThread rebuilds a thread whenever any
+// of its emails is replaced). If you add a field here that EmailRow renders, add the
 // same field to the comparator — otherwise rows will silently go stale.
 export type EmailThread = {
   threadId: string;
@@ -2017,6 +2017,123 @@ function isSentEmail(
   return fromEmail.trim() === userEmailLower.trim();
 }
 
+// Missing or malformed dates become 0. A NaN would make the sort comparators
+// below return NaN, which Array.sort treats as "no preference" and scrambles the
+// threads around it. 0 sends bad-date threads to the end, where they do no harm.
+function toTimestamp(date: string): number {
+  const ts = new Date(date).getTime();
+  return Number.isFinite(ts) ? ts : 0;
+}
+
+function buildThread(
+  threadId: string,
+  members: DashboardEmail[],
+  currentUserEmail?: string,
+  userEmailByAccount?: Map<string, string>,
+): EmailThread {
+  // Parse each date once rather than in every sort comparison.
+  const timestamps = new Map(members.map((e) => [e.id, toTimestamp(e.date)]));
+
+  // Sort emails within thread by date (oldest first for conversation view)
+  const threadEmails = [...members].sort((a, b) => timestamps.get(a.id)! - timestamps.get(b.id)!);
+
+  const latestEmail = threadEmails[threadEmails.length - 1];
+
+  // Find the latest RECEIVED email (not sent by user) for inbox sorting
+  const receivedEmails = threadEmails.filter(
+    (e) => !isSentEmail(e, currentUserEmail, userEmailByAccount),
+  );
+  const latestReceivedEmail =
+    receivedEmails.length > 0 ? receivedEmails[receivedEmails.length - 1] : latestEmail; // Fallback to latest if all are sent
+
+  // Determine if the user was the last to reply
+  const userReplied = isSentEmail(latestEmail, currentUserEmail);
+
+  // Find the best sender to display - last person who isn't the current user.
+  // Handles edge cases where latestReceivedEmail falls back to the user's own email
+  // (e.g., thread with only sent emails, or emails missing SENT label).
+  let displaySender: string;
+  if (!isSentEmail(latestReceivedEmail, currentUserEmail)) {
+    displaySender = latestReceivedEmail.from;
+  } else {
+    // latestReceivedEmail is from user - find any non-self email
+    const nonSelfEmail = [...threadEmails]
+      .reverse()
+      .find((e) => !isSentEmail(e, currentUserEmail, userEmailByAccount));
+    if (nonSelfEmail) {
+      displaySender = nonSelfEmail.from;
+    } else {
+      // All emails are from user - show the recipient instead
+      displaySender = latestEmail.to;
+    }
+  }
+
+  // Use the latest RECEIVED email's analysis/draft status for the thread
+  // This ensures sent replies don't reset the thread's analyzed status
+  // For drafts, check all emails in the thread — the agent may draft on
+  // an email that isn't the latestReceivedEmail.
+  const threadDraft = latestReceivedEmail.draft ?? threadEmails.find((e) => e.draft)?.draft;
+
+  return {
+    threadId,
+    emails: threadEmails,
+    latestEmail,
+    latestReceivedEmail,
+    latestReceivedDate: timestamps.get(latestReceivedEmail.id)!,
+    // Use oldest email's subject. Strip Re: if the oldest email is a reply
+    // (has inReplyTo, or subject starts with Re: for pre-backfill data).
+    // Fwd: is never stripped — a forward IS the original from the recipient's view.
+    subject:
+      threadEmails[0].inReplyTo || /^Re:\s/i.test(threadEmails[0].subject)
+        ? threadEmails[0].subject.replace(/^(Re:\s*)+/i, "")
+        : threadEmails[0].subject,
+    hasMultipleEmails: threadEmails.length > 1,
+    isUnread: threadEmails.some((e) => e.labelIds?.includes("UNREAD")),
+    analysis: latestReceivedEmail.analysis,
+    draft: threadDraft,
+    userReplied,
+    displaySender,
+    archiveKeepOverride:
+      latestReceivedEmail.archiveKeepOverride ??
+      threadEmails.find((email) => email.archiveKeepOverride !== undefined)?.archiveKeepOverride,
+  };
+}
+
+// The last thread built from each group of emails, keyed by the group's first
+// email. Store updates replace the emails they change and keep the rest, so if
+// every member is the same object the thread is unchanged and can be reused.
+// Weak keys let entries go when their emails leave the store.
+const builtThreads = new WeakMap<
+  DashboardEmail,
+  {
+    members: DashboardEmail[];
+    currentUserEmail?: string;
+    userEmailByAccount?: Map<string, string>;
+    thread: EmailThread;
+  }
+>();
+
+function reuseOrBuildThread(
+  threadId: string,
+  members: DashboardEmail[],
+  currentUserEmail?: string,
+  userEmailByAccount?: Map<string, string>,
+): EmailThread {
+  const built = builtThreads.get(members[0]);
+  if (
+    built &&
+    built.currentUserEmail === currentUserEmail &&
+    built.userEmailByAccount === userEmailByAccount &&
+    built.members.length === members.length &&
+    built.members.every((email, i) => email === members[i])
+  ) {
+    return built.thread;
+  }
+  const thread = buildThread(threadId, members, currentUserEmail, userEmailByAccount);
+  builtThreads.set(members[0], { members, currentUserEmail, userEmailByAccount, thread });
+  return thread;
+}
+
 // Helper to group emails by thread.
 // `currentUserEmail` is the single-account "Me" address; in unified mode it's
 // undefined and the per-account map below handles "Me" detection per email.
@@ -2027,100 +2144,16 @@ export function groupByThread(
   currentUserEmail?: string,
   userEmailByAccount?: Map<string, string>,
 ): EmailThread[] {
-  const threadMap = new Map<string, DashboardEmail[]>();
-
-  // Pre-compute timestamps once to avoid creating Date objects in every sort
-  // comparison. With 1000+ emails and multiple sorts, this avoids tens of
-  // thousands of redundant Date allocations per groupByThread call.
-  //
-  // CRITICAL: substitute `0` for any email whose `date` doesn't parse to a
-  // finite number. `new Date("").getTime()` (or any malformed date string)
-  // returns `NaN`, and a single NaN in the sort comparator
-  // `(a, b) => b.latestReceivedDate - a.latestReceivedDate` returns NaN — which
-  // JavaScript's Array.sort treats as "no preference," partially scrambling
-  // the surrounding region of the array. In unified ("All Inboxes") view a
-  // single email with a bad date string would push the freshest threads
-  // arbitrarily far down the list. Substituting 0 sends bad-date threads to
-  // the end of a DESC sort, where they cause no further damage.
-  const dateCache = new Map<string, number>();
+  const membersByThread = new Map<string, DashboardEmail[]>();
   for (const email of emails) {
-    const ts = new Date(email.date).getTime();
-    dateCache.set(email.id, Number.isFinite(ts) ? ts : 0);
+    const members = membersByThread.get(email.threadId);
+    if (members) members.push(email);
+    else membersByThread.set(email.threadId, [email]);
   }
 
-  // Group emails by threadId
-  for (const email of emails) {
-    const existing = threadMap.get(email.threadId) || [];
-    existing.push(email);
-    threadMap.set(email.threadId, existing);
-  }
-
-  // Convert to threads, sorted by date within each thread
   const threads: EmailThread[] = [];
-  for (const [threadId, threadEmails] of threadMap) {
-    // Sort emails within thread by date (oldest first for conversation view)
-    threadEmails.sort((a, b) => dateCache.get(a.id)! - dateCache.get(b.id)!);
-
-    const latestEmail = threadEmails[threadEmails.length - 1];
-
-    // Find the latest RECEIVED email (not sent by user) for inbox sorting
-    const receivedEmails = threadEmails.filter(
-      (e) => !isSentEmail(e, currentUserEmail, userEmailByAccount),
-    );
-    const latestReceivedEmail =
-      receivedEmails.length > 0 ? receivedEmails[receivedEmails.length - 1] : latestEmail; // Fallback to latest if all are sent
-
-    // Determine if the user was the last to reply
-    const userReplied = isSentEmail(latestEmail, currentUserEmail);
-
-    // Find the best sender to display - last person who isn't the current user.
-    // Handles edge cases where latestReceivedEmail falls back to the user's own email
-    // (e.g., thread with only sent emails, or emails missing SENT label).
-    let displaySender: string;
-    if (!isSentEmail(latestReceivedEmail, currentUserEmail)) {
-      displaySender = latestReceivedEmail.from;
-    } else {
-      // latestReceivedEmail is from user - find any non-self email
-      const nonSelfEmail = [...threadEmails]
-        .reverse()
-        .find((e) => !isSentEmail(e, currentUserEmail, userEmailByAccount));
-      if (nonSelfEmail) {
-        displaySender = nonSelfEmail.from;
-      } else {
-        // All emails are from user - show the recipient instead
-        displaySender = latestEmail.to;
-      }
-    }
-
-    // Use the latest RECEIVED email's analysis/draft status for the thread
-    // This ensures sent replies don't reset the thread's analyzed status
-    // For drafts, check all emails in the thread — the agent may draft on
-    // an email that isn't the latestReceivedEmail.
-    const threadDraft = latestReceivedEmail.draft ?? threadEmails.find((e) => e.draft)?.draft;
-
-    threads.push({
-      threadId,
-      emails: threadEmails,
-      latestEmail,
-      latestReceivedEmail,
-      latestReceivedDate: dateCache.get(latestReceivedEmail.id)!,
-      // Use oldest email's subject. Strip Re: if the oldest email is a reply
-      // (has inReplyTo, or subject starts with Re: for pre-backfill data).
-      // Fwd: is never stripped — a forward IS the original from the recipient's view.
-      subject:
-        threadEmails[0].inReplyTo || /^Re:\s/i.test(threadEmails[0].subject)
-          ? threadEmails[0].subject.replace(/^(Re:\s*)+/i, "")
-          : threadEmails[0].subject,
-      hasMultipleEmails: threadEmails.length > 1,
-      isUnread: threadEmails.some((e) => e.labelIds?.includes("UNREAD")),
-      analysis: latestReceivedEmail.analysis,
-      draft: threadDraft,
-      userReplied,
-      displaySender,
-      archiveKeepOverride:
-        latestReceivedEmail.archiveKeepOverride ??
-        threadEmails.find((email) => email.archiveKeepOverride !== undefined)?.archiveKeepOverride,
-    });
+  for (const [threadId, members] of membersByThread) {
+    threads.push(reuseOrBuildThread(threadId, members, currentUserEmail, userEmailByAccount));
   }
 
   // Sort threads by latest RECEIVED email date (most recent first)
@@ -2134,31 +2167,31 @@ export function groupByThread(
 // Keeps the thread in place so the user can naturally move to the next email.
 const REPLY_GRACE_PERIOD_MS = 3 * 60 * 1000; // 3 minutes
 
-// Selector for threaded and filtered emails
-export function useThreadedEmails() {
-  const emails = useAppStore((state) => state.emails);
-  const currentAccountId = useAppStore((state) => state.currentAccountId);
-  const accounts = useAppStore((state) => state.accounts);
-  const snoozedThreadIds = useAppStore((state) => state.snoozedThreadIds);
-  const recentlyRepliedThreadIds = useAppStore((state) => state.recentlyRepliedThreadIds);
+// Per-account "Me" addresses for sent detection. Needed in unified ("All
+// Inboxes") mode, where currentAccountId is null and there is no single "Me".
+const selectUserEmailByAccount = createSelector(
+  (state: AppState) => state.accounts,
+  (accounts) => new Map(accounts.map((a) => [a.id, a.email])),
+);
 
-  // Get current user's email for sent detection (single-account fast path).
-  const currentAccount = accounts.find((a) => a.id === currentAccountId);
-  const currentUserEmail = currentAccount?.email;
+// Threaded and categorized inbox.
+//
+// This lives outside React on purpose: the list, tabs, shortcuts and detail view
+// all need it, and a useMemo in each one would redo the work once per component
+// for every email change.
+export const selectThreadedEmails = createSelector(
+  [
+    (state: AppState) => state.emails,
+    (state: AppState) => state.currentAccountId,
+    selectUserEmailByAccount,
+    (state: AppState) => state.snoozedThreadIds,
+    (state: AppState) => state.recentlyRepliedThreadIds,
+  ],
+  (emails, currentAccountId, userEmailByAccount, snoozedThreadIds, recentlyRepliedThreadIds) => {
+    const currentUserEmail = currentAccountId
+      ? userEmailByAccount.get(currentAccountId)
+      : undefined;
 
-  // Per-account map for sent detection in unified ("All Inboxes") mode:
-  // currentUserEmail above is undefined when currentAccountId is null, so
-  // sent-detection-by-from-field would fail for emails without the SENT
-  // label. The map lets isSentEmail resolve "Me" per email's accountId.
-  const userEmailByAccount = useMemo(
-    () => new Map(accounts.map((a) => [a.id, a.email])),
-    [accounts],
-  );
-
-  // Memoize the expensive thread computation. j/k navigation only changes
-  // selectedEmailId — none of these deps change, so the memo short-circuits
-  // and avoids re-running groupByThread + categorization on every keypress.
-  return useMemo(() => {
     // Filter emails by current account (if set) AND by INBOX label
     // Include emails without labelIds for backwards compatibility (older synced emails)
     // Exclude emails that explicitly have labelIds but don't include INBOX (archived/sent-only)
@@ -2244,14 +2277,11 @@ export function useThreadedEmails() {
       snoozed,
       snoozedCount: snoozed.length,
     };
-  }, [
-    emails,
-    currentAccountId,
-    currentUserEmail,
-    userEmailByAccount,
-    snoozedThreadIds,
-    recentlyRepliedThreadIds,
-  ]);
+  },
+);
+
+export function useThreadedEmails() {
+  return useAppStore(selectThreadedEmails);
 }
 
 // Local wrapper around the shared threadMatchesSplit util so the rest of
@@ -2268,21 +2298,34 @@ function threadMatchesSplit(
 }
 
 // Selector for split-filtered threaded emails
-// Applies the current split filter on top of useThreadedEmails results
-export function useSplitFilteredThreads() {
-  const baseResult = useThreadedEmails();
-  const allSplits = useAppStore((state) => state.splits);
-  const currentAccountId = useAppStore((state) => state.currentAccountId);
-  const accounts = useAppStore((state) => state.accounts);
-  const currentSplitId = useAppStore((state) => state.currentSplitId);
-  const automatedFilter = useAppStore((state) => state.automatedFilter);
-  const snoozedThreads = useAppStore((state) => state.snoozedThreads);
-  const recentlyUnsnoozedThreadIds = useAppStore((state) => state.recentlyUnsnoozedThreadIds);
-  const unsnoozedReturnTimes = useAppStore((state) => state.unsnoozedReturnTimes);
-  const sentEmails = useAppStore((state) => state.sentEmails);
-  const splitAssignments = useAppStore((state) => state.splitAssignments);
-
-  return useMemo(() => {
+// Applies the current split filter on top of selectThreadedEmails results
+export const selectSplitFilteredThreads = createSelector(
+  [
+    selectThreadedEmails,
+    (state: AppState) => state.splits,
+    (state: AppState) => state.currentAccountId,
+    selectUserEmailByAccount,
+    (state: AppState) => state.currentSplitId,
+    (state: AppState) => state.automatedFilter,
+    (state: AppState) => state.snoozedThreads,
+    (state: AppState) => state.recentlyUnsnoozedThreadIds,
+    (state: AppState) => state.unsnoozedReturnTimes,
+    (state: AppState) => state.sentEmails,
+    (state: AppState) => state.splitAssignments,
+  ],
+  (
+    baseResult,
+    allSplits,
+    currentAccountId,
+    userEmailByAccount,
+    currentSplitId,
+    automatedFilter,
+    snoozedThreads,
+    recentlyUnsnoozedThreadIds,
+    unsnoozedReturnTimes,
+    sentEmails,
+    splitAssignments,
+  ) => {
     // Filter splits for current account. In unified mode (null) we consider
     // every account's splits — threadMatchesSplit enforces the per-account
     // scope so an exclusive split from one account won't hide threads from
@@ -2338,14 +2381,12 @@ export function useSplitFilteredThreads() {
 
     // Handle sent virtual split — show sent emails grouped by thread
     if (currentSplitId === "__sent__") {
-      const currentAccount = accounts.find((a) => a.id === currentAccountId);
-      const currentUserEmail = currentAccount?.email;
+      const currentUserEmail = currentAccountId
+        ? userEmailByAccount.get(currentAccountId)
+        : undefined;
       const sentAccountEmails = currentAccountId
         ? sentEmails.filter((e) => e.accountId === currentAccountId)
         : sentEmails;
-      // Same per-account "Me" map as useThreadedEmails so sent detection
-      // works for emails without a SENT label in unified mode.
-      const userEmailByAccount = new Map(accounts.map((a) => [a.id, a.email] as const));
       const sentThreads = groupByThread(
         sentAccountEmails,
         currentUserEmail,
@@ -2468,19 +2509,11 @@ export function useSplitFilteredThreads() {
       peopleThreads: baseResult.peopleThreads,
       automatedThreads: baseResult.automatedThreads,
     };
-  }, [
-    baseResult,
-    allSplits,
-    currentAccountId,
-    accounts,
-    currentSplitId,
-    automatedFilter,
-    snoozedThreads,
-    recentlyUnsnoozedThreadIds,
-    unsnoozedReturnTimes,
-    sentEmails,
-    splitAssignments,
-  ]);
+  },
+);
+
+export function useSplitFilteredThreads() {
+  return useAppStore(selectSplitFilteredThreads);
 }
 
 // Legacy selector for backwards compatibility

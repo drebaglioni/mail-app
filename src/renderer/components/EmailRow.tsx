@@ -438,9 +438,9 @@ export const EmailRow = memo(
       return false;
     }
     if (prev.thread === next.thread) return true;
-    // Thread object identity changes on every store mutation that touches
-    // `emails` because groupByThread rebuilds the objects. Compare rendered
-    // fields directly so unrelated state updates don't re-render every row.
+    // groupByThread rebuilds a thread when any of its emails is replaced, even
+    // if nothing the row shows has changed (e.g. its body was loaded). Compare
+    // rendered fields directly so those updates don't re-render the row.
     //
     // KEEP IN SYNC: if EmailRow's JSX reads a new EmailThread field, add it
     // here too — otherwise rows render stale data. `archiveKept` is read by

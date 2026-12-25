@@ -93,11 +93,10 @@ function fuzzyMatch(text: string, query: string): boolean {
 // --- Component ---
 
 interface CommandPaletteProps {
-  isOpen: boolean;
   onClose: () => void;
 }
 
-export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
+export function CommandPalette({ onClose }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -750,14 +749,9 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
   // Flat list for keyboard navigation
   const flatList = useMemo(() => groupedActions.flatMap((g) => g.actions), [groupedActions]);
 
-  // Reset state when opened/closed
   useEffect(() => {
-    if (isOpen) {
-      setQuery("");
-      setSelectedIndex(0);
-      requestAnimationFrame(() => inputRef.current?.focus());
-    }
-  }, [isOpen]);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }, []);
 
   // Reset selection when query changes
   useEffect(() => {
@@ -809,8 +803,6 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
     },
     [flatList, selectedIndex, executeAction, onClose],
   );
-
-  if (!isOpen) return null;
 
   // Build a flat index counter for data-index attributes
   let flatIndex = 0;
