@@ -136,6 +136,7 @@ clean_test_dbs() {
     local home="${HOME:-/root}"
     local cleaned=0
     local data_dirs=(
+        "$PROJECT_DIR/.dev-data/data"
         "$home/Library/Application Support/Electron/data"
         "$home/Library/Application Support/exo/data"
         "$home/.config/Electron/data"
