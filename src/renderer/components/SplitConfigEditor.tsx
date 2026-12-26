@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useAppStore } from "../store";
-import type { InboxSplit, SplitCondition } from "../../shared/types";
+import { ALL_ACCOUNTS, type InboxSplit, type SplitCondition } from "../../shared/types";
 
 const CONDITION_TYPES = [
   { value: "from", label: "From", placeholder: "e.g., *@company.com or john@" },
@@ -8,6 +8,7 @@ const CONDITION_TYPES = [
   { value: "subject", label: "Subject", placeholder: "e.g., *urgent* or [JIRA]*" },
   { value: "label", label: "Label", placeholder: "e.g., STARRED, IMPORTANT" },
   { value: "has_attachment", label: "Attachment", placeholder: "e.g., *.ics, *.pdf" },
+  { value: "category", label: "Kind of mail", placeholder: "e.g., receipts, travel, orders" },
 ] as const;
 
 interface ConditionEditorProps {
@@ -230,7 +231,7 @@ type SuperhumanAccount = { email: string; splitCount: number };
 type ImportResult = { imported: number; warnings: string[] };
 
 export function SplitConfigEditor() {
-  const { splits: allSplits, setSplits, currentAccountId, accounts } = useAppStore();
+  const { splits: allSplits, setSplits, currentAccountId, accounts, inboxDesign } = useAppStore();
   const [editingSplit, setEditingSplit] = useState<InboxSplit | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -244,7 +245,11 @@ export function SplitConfigEditor() {
   const [shError, setShError] = useState<string | null>(null);
 
   // Filter splits for current account
-  const splits = allSplits.filter((s) => s.accountId === currentAccountId);
+  // Tabs made in the new look cover every account, and only show up there.
+  const splits = allSplits.filter(
+    (s) =>
+      s.accountId === currentAccountId || (inboxDesign === "new" && s.accountId === ALL_ACCOUNTS),
+  );
   const currentAccount = accounts.find((a) => a.id === currentAccountId);
 
   // Load splits on mount
@@ -318,7 +323,7 @@ export function SplitConfigEditor() {
     [newSplits[index], newSplits[index - 1]] = [newSplits[index - 1], newSplits[index]];
 
     // Update allSplits with the modified account splits
-    const otherSplits = allSplits.filter((s) => s.accountId !== currentAccountId);
+    const otherSplits = allSplits.filter((s) => !splits.includes(s));
     setSplits([...otherSplits, ...newSplits]);
     await window.api.splits.save([...otherSplits, ...newSplits]);
   };
@@ -332,7 +337,7 @@ export function SplitConfigEditor() {
     [newSplits[index], newSplits[index + 1]] = [newSplits[index + 1], newSplits[index]];
 
     // Update allSplits with the modified account splits
-    const otherSplits = allSplits.filter((s) => s.accountId !== currentAccountId);
+    const otherSplits = allSplits.filter((s) => !splits.includes(s));
     setSplits([...otherSplits, ...newSplits]);
     await window.api.splits.save([...otherSplits, ...newSplits]);
   };

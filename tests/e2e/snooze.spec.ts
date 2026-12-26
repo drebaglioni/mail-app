@@ -114,19 +114,16 @@ test.describe("Snooze Feature — Menu & Presets", () => {
     await expect(page.locator("text=Pick date & time")).toBeVisible();
   });
 
-  test("can close snooze menu with Escape", async () => {
-    await selectAndOpenEmail(page, "HR Team");
-
-    await openSnoozeMenu(page);
-
-    // Verify menu is open
+  test("Escape closes the snooze menu first, then the email", async () => {
+    // Still open from the test above
     await expect(page.locator("text=Later Today")).toBeVisible({ timeout: 3000 });
 
-    // Press Escape
     await page.keyboard.press("Escape");
-
-    // Menu should be closed
     await expect(page.locator("text=Later Today")).not.toBeVisible({ timeout: 3000 });
+    await expect(page.locator("button[title='More actions']").first()).toBeVisible();
+
+    await page.keyboard.press("Escape");
+    await waitForEmailListReady(page);
   });
 
   test("can snooze email using 'Tomorrow' preset", async () => {

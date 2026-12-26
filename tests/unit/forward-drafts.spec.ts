@@ -252,8 +252,8 @@ test.describe("Draft save/restore: RestoredDraft type", () => {
     expect(code).not.toMatch(/threadDraftEmail\.draft\.to\.join/);
   });
 
-  test("EmailList draft click passes to as array, not joined string", () => {
-    const code = readFileSync(path.join(srcDir, "renderer/components/EmailList.tsx"), "utf-8");
+  test("Opening a draft from the list passes to as array, not joined string", () => {
+    const code = readFileSync(path.join(srcDir, "renderer/utils/open-local-draft.ts"), "utf-8");
     expect(code).toContain("to: draft.to,");
     expect(code).not.toMatch(/draft\.to\.join/);
   });

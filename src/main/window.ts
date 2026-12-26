@@ -22,12 +22,14 @@ let mainWindow: BrowserWindow | null = null;
 const isTestMode = process.env.NODE_ENV === "test" || process.env.EXO_HEADLESS === "true";
 
 // Resolve initial background color from persisted theme to prevent a flash on
-// launch. Must match --exo-bg-app in src/renderer/styles/index.css.
+// launch. Must match --exo-bg-app in src/renderer/styles/index.css, and in
+// src/renderer/inbox/inbox.css for the new look.
 function getInitialBackgroundColor(): string {
   try {
     const config = getConfig();
     const theme = config.theme || "system";
     const isDark = theme === "dark" || (theme === "system" && nativeTheme.shouldUseDarkColors);
+    if (config.inboxDesign === "new") return isDark ? "#1a1d1d" : "#e9eceb";
     return isDark ? "#030303" : "#f3eee6";
   } catch {
     return "#f3eee6"; // default to light

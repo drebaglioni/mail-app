@@ -1,4 +1,4 @@
-import { useAppStore } from "../store";
+import { useAppStore, type EmailThread } from "../store";
 import type { DashboardEmail } from "../../shared/types";
 import { trackEvent } from "../services/posthog";
 
@@ -46,6 +46,49 @@ function groupSelectedByAccount(): Map<string, { threadIds: string[]; emails: Da
     result.set(accountId, entry);
   }
   return result;
+}
+
+/** Archive exactly these threads, with one undo per account. */
+export function archiveThreads(threads: EmailThread[]): void {
+  const { emails: currentEmails, removeEmails, addUndoAction } = useAppStore.getState();
+
+  // Group threads by their owning account so each undo entry stays scoped
+  // to a single account (the undo IPC path is per-account).
+  const byAccount = new Map<string, { threadIds: string[]; emails: DashboardEmail[] }>();
+  for (const thread of threads) {
+    const accountId = thread.latestEmail.accountId;
+    if (!accountId) continue;
+    const entry = byAccount.get(accountId) ?? { threadIds: [], emails: [] };
+    entry.threadIds.push(thread.threadId);
+    byAccount.set(accountId, entry);
+  }
+  // Read from the store in one pass: `threads` may be a frame behind it.
+  const accountByThread = new Map(
+    [...byAccount].flatMap(([accountId, { threadIds }]) =>
+      threadIds.map((threadId) => [threadId, accountId] as const),
+    ),
+  );
+  for (const email of currentEmails) {
+    const accountId = accountByThread.get(email.threadId);
+    if (accountId && email.accountId === accountId) byAccount.get(accountId)?.emails.push(email);
+  }
+  if (byAccount.size === 0) return;
+
+  removeEmails([...byAccount.values()].flatMap((group) => group.emails.map((e) => e.id)));
+
+  let i = 0;
+  for (const [accountId, group] of byAccount) {
+    addUndoAction({
+      id: `archive-all-${Date.now()}-${i++}`,
+      type: "archive",
+      threadCount: group.threadIds.length,
+      accountId,
+      emails: group.emails,
+      scheduledAt: Date.now(),
+      delayMs: 5000,
+      archiveReadyThreadIds: group.threadIds,
+    });
+  }
 }
 
 export function batchArchive() {

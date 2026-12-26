@@ -13,7 +13,7 @@
  * to inbox keyboard navigation.
  */
 
-import { useAppStore } from "../store";
+import { selectViewMode, useAppStore } from "../store";
 import { applyOptimisticReads } from "../optimistic-reads";
 import type { DashboardEmail } from "../../shared/types";
 
@@ -251,7 +251,7 @@ function flush(): void {
     // from sync events can revert emails the user just opened.
     emails = applyOptimisticReads(emails);
 
-    if (selectedEmailRemoved && state.viewMode === "full") {
+    if (selectedEmailRemoved && selectViewMode(state) === "full") {
       const stillExists = emails.some((e) => e.id === state.selectedEmailId);
       if (!stillExists) {
         return {

@@ -10,6 +10,7 @@ import type {
   Snippet,
   ThemePreference,
   InboxDensity,
+  InboxDesign,
   SnoozedEmail,
   ScheduledMessageStats,
   SendMessageOptions,
@@ -17,9 +18,10 @@ import type {
   AutomatedCategory,
   AutomatedFilter,
 } from "../../shared/types";
-import { KEEP_BY_DEFAULT_CATEGORIES } from "../../shared/types";
+import { ALL_ACCOUNTS, KEEP_BY_DEFAULT_CATEGORIES } from "../../shared/types";
 import { senderBucket } from "../../shared/sender-bucket";
 import { threadMatchesSplit as threadMatchesSplitShared } from "../utils/split-conditions";
+import { buildInbox, type MailGroupId } from "../inbox/inbox-model";
 import type {
   AgentProviderConfig,
   AgentTaskInfo,
@@ -277,6 +279,12 @@ interface AppState {
 
   // Inbox density state
   inboxDensity: InboxDensity;
+  // null until the setting is read, so the wrong look never flashes up first
+  inboxDesign: InboxDesign | null;
+  // New look only: the group of automated mail that is unfolded, and the "move
+  // to a tab" menu
+  openMailGroup: MailGroupId | null;
+  showMoveMenu: boolean;
 
   // Keyboard binding preset
   keyboardBindings: "superhuman" | "gmail";
@@ -467,6 +475,9 @@ interface AppState {
 
   // Inbox density actions
   setInboxDensity: (density: InboxDensity) => void;
+  setInboxDesign: (design: InboxDesign) => void;
+  setOpenMailGroup: (group: MailGroupId | null) => void;
+  setShowMoveMenu: (show: boolean) => void;
   setKeyboardBindings: (bindings: "superhuman" | "gmail") => void;
 
   // Archive-ready actions
@@ -662,6 +673,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   // Inbox density state
   inboxDensity: "default",
+  inboxDesign: null,
+  openMailGroup: null,
+  showMoveMenu: false,
 
   // Keyboard binding preset
   keyboardBindings: "superhuman",
@@ -743,7 +757,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const filtered = pendingIds.size > 0 ? emails.filter((e) => !pendingIds.has(e.id)) : emails;
       const patched = applyOptimisticReads(filtered);
       if (
-        state.viewMode === "full" &&
+        selectViewMode(state) === "full" &&
         state.selectedEmailId &&
         state.emails.some((e) => e.id === state.selectedEmailId) &&
         !patched.some((e) => e.id === state.selectedEmailId)
@@ -776,7 +790,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const other = state.emails.filter((e) => e.accountId !== accountId);
       const patched = applyOptimisticReads([...other, ...incoming]);
       if (
-        state.viewMode === "full" &&
+        selectViewMode(state) === "full" &&
         state.selectedEmailId &&
         state.emails.some((e) => e.id === state.selectedEmailId) &&
         !patched.some((e) => e.id === state.selectedEmailId)
@@ -850,7 +864,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       // removeEmailsAndAdvance path handles its own selection, but direct
       // removeEmails callers (e.g. UndoSendToast undo) may not.
       if (
-        state.viewMode === "full" &&
+        selectViewMode(state) === "full" &&
         state.selectedEmailId &&
         idsToRemove.has(state.selectedEmailId)
       ) {
@@ -1117,6 +1131,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   closeSearch: () => set({ isSearchOpen: false }),
   setActiveSearch: (query, results) =>
     set({
+      // Show the results, not whatever email happened to be open
+      viewMode: "split",
       activeSearchQuery: query,
       activeSearchResults: results,
       isSearchOpen: false,
@@ -1350,6 +1366,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   // Inbox density actions
   setInboxDensity: (density) => set({ inboxDensity: density }),
+  setInboxDesign: (design) => set({ inboxDesign: design }),
+  setOpenMailGroup: (group) => set({ openMailGroup: group }),
+  setShowMoveMenu: (show) => set({ showMoveMenu: show }),
   setKeyboardBindings: (bindings) => set({ keyboardBindings: bindings }),
 
   // Archive-ready actions
@@ -1954,7 +1973,7 @@ export function getAppStateSnapshot(): Record<string, unknown> {
   state.is_analyzing = s.isAnalyzing;
   state.has_error = s.error != null;
   state.show_settings = s.showSettings;
-  state.view_mode = s.viewMode;
+  state.view_mode = selectViewMode(s);
   state.is_online = s.isOnline;
   state.is_search_open = s.isSearchOpen;
   state.has_active_query = s.activeSearchQuery != null;
@@ -2297,9 +2316,9 @@ function threadMatchesSplit(
   return threadMatchesSplitShared(thread.latestEmail, split);
 }
 
-// Selector for split-filtered threaded emails
+// The list in the old look, and Sent and Snoozed in both.
 // Applies the current split filter on top of selectThreadedEmails results
-export const selectSplitFilteredThreads = createSelector(
+const selectClassicThreads = createSelector(
   [
     selectThreadedEmails,
     (state: AppState) => state.splits,
@@ -2326,13 +2345,14 @@ export const selectSplitFilteredThreads = createSelector(
     sentEmails,
     splitAssignments,
   ) => {
-    // Filter splits for current account. In unified mode (null) we consider
+    // Filter splits for current account; ones that cover every account belong to
+    // the new look. In unified mode (null) we consider
     // every account's splits — threadMatchesSplit enforces the per-account
     // scope so an exclusive split from one account won't hide threads from
     // another.
     const splits =
       currentAccountId === null
-        ? allSplits
+        ? allSplits.filter((s) => s.accountId !== ALL_ACCOUNTS)
         : allSplits.filter((s) => s.accountId === currentAccountId);
     const getAssignedSplitId = (thread: EmailThread): string | undefined =>
       splitAssignments.get(thread.threadId);
@@ -2511,6 +2531,80 @@ export const selectSplitFilteredThreads = createSelector(
     };
   },
 );
+
+/** The new look's inbox: who needs you, what's worth knowing, and the rest. */
+export const selectInbox = createSelector(
+  [
+    selectThreadedEmails,
+    (state: AppState) => state.splits,
+    (state: AppState) => state.currentAccountId,
+    (state: AppState) => state.currentSplitId,
+    (state: AppState) => state.splitAssignments,
+    (state: AppState) => state.unsnoozedReturnTimes,
+    (state: AppState) => state.openMailGroup,
+    // Changes at midnight, when "due tomorrow" becomes "due today"
+    () => new Date().toDateString(),
+  ],
+  (base, splits, accountId, tabId, assignments, returnedFromSnooze, openGroup) =>
+    buildInbox({
+      threads: base.chronologicalThreads,
+      splits: splits.filter(
+        (split) =>
+          accountId === null || split.accountId === ALL_ACCOUNTS || split.accountId === accountId,
+      ),
+      tabId,
+      assignments,
+      returnedFromSnooze,
+      openGroup,
+      now: new Date(),
+    }),
+);
+
+/** Sent and Snoozed are plain lists that both looks share. */
+export function isPlainList(splitId: string | null): boolean {
+  return splitId === "__sent__" || splitId === "__snoozed__";
+}
+
+const selectNewLookThreads = createSelector([selectInbox, selectThreadedEmails], (inbox, base) => ({
+  ...base,
+  threads: inbox.visible,
+}));
+
+/** The threads on screen, in order, for whichever look is on. */
+export function selectSplitFilteredThreads(state: AppState) {
+  return state.inboxDesign === "new" && !isPlainList(state.currentSplitId)
+    ? selectNewLookThreads(state)
+    : selectClassicThreads(state);
+}
+
+/**
+ * Whether the user is reading an email ("full") or looking at the list
+ * ("split"). The new look shows both at once, so there it follows from whether
+ * an email is open. Search results still take over the window in either look.
+ */
+export function selectViewMode(state: AppState): AppState["viewMode"] {
+  if (state.inboxDesign !== "new" || state.activeSearchQuery) return state.viewMode;
+  return state.selectedThreadId || state.composeState?.isOpen ? "full" : "split";
+}
+
+/**
+ * The threads to step through once the open one is dealt with. While someone is
+ * waiting, that is the next person waiting, not the next piece of mail.
+ */
+export function selectAdvanceThreads(state: AppState): EmailThread[] {
+  if (state.inboxDesign === "new") {
+    const { needsYou } = selectInbox(state);
+    if (needsYou.some((thread) => thread.threadId === state.selectedThreadId)) return needsYou;
+  }
+  return selectSplitFilteredThreads(state).threads;
+}
+
+/** The open thread, wherever it is listed. */
+export function selectOpenThread(state: AppState): EmailThread | undefined {
+  const { chronologicalThreads, snoozed } = selectThreadedEmails(state);
+  const isOpen = (thread: EmailThread) => thread.threadId === state.selectedThreadId;
+  return chronologicalThreads.find(isOpen) ?? snoozed.find(isOpen);
+}
 
 export function useSplitFilteredThreads() {
   return useAppStore(selectSplitFilteredThreads);

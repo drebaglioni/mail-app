@@ -38,11 +38,13 @@ const api = {
       emailId: string,
       newNeedsReply: boolean,
       reason?: string,
+      shownReason?: string,
     ): Promise<unknown> =>
       ipcRenderer.invoke("analysis:override-priority", {
         emailId,
         newNeedsReply,
         reason,
+        shownReason,
       }),
   },
 
@@ -571,6 +573,10 @@ const api = {
       ipcRenderer.invoke("splits:set-archive-keep", { accountId, threadId, keep }),
     suggestThread: (accountId: string, threadId: string): Promise<unknown> =>
       ipcRenderer.invoke("splits:suggest-thread", { accountId, threadId }),
+    suggestRules: (request: {
+      description: string;
+      recentMail: Array<{ from: string; subject: string }>;
+    }): Promise<unknown> => ipcRenderer.invoke("splits:suggest-rules", request),
     discoverSuperhuman: (): Promise<unknown> => ipcRenderer.invoke("splits:discover-superhuman"),
     importFromSuperhuman: (superhumanEmail: string, targetAccountId: string): Promise<unknown> =>
       ipcRenderer.invoke("splits:import-superhuman", { superhumanEmail, targetAccountId }),

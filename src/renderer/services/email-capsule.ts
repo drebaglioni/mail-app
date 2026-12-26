@@ -46,7 +46,7 @@ export function stripHtmlForCapsule(body: string): string {
     .trim();
 }
 
-export function getSenderIdentity(email: DashboardEmail): SenderIdentity {
+export function getSenderIdentity(email: Pick<DashboardEmail, "from">): SenderIdentity {
   const nameMatch = email.from.match(/^([^<]+)/);
   const emailMatch = email.from.match(/<([^>]+)>/);
   const rawEmail = (emailMatch?.[1] || email.from).trim().replace(/^mailto:/i, "");

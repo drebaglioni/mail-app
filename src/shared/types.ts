@@ -442,6 +442,9 @@ export const OllamaCloudConfigSchema = z.object({
   featureModels: z.record(z.string(), z.string()).optional(),
 });
 
+export const InboxDesignSchema = z.enum(["new", "classic"]);
+export type InboxDesign = z.infer<typeof InboxDesignSchema>;
+
 // Config schema
 export const ConfigSchema = z.object({
   maxEmails: z.number().default(50),
@@ -471,6 +474,9 @@ export const ConfigSchema = z.object({
   syncDraftsToGmail: z.boolean().default(false),
   theme: z.enum(["light", "dark", "system"]).default("system"),
   inboxDensity: z.enum(["default", "compact"]).default("default"),
+  // Optional because installs from before the redesign have no value saved;
+  // getConfig() fills it in.
+  inboxDesign: InboxDesignSchema.optional(),
   undoSendDelay: z.number().min(0).max(30).default(5), // seconds; 0 = disabled
   sendAndArchive: z.boolean().default(false),
   signatures: z.array(SignatureSchema).optional(),
@@ -849,17 +855,25 @@ export type Snippet = z.infer<typeof SnippetSchema>;
 // - "to": matches recipient email/name (supports wildcards)
 // - "subject": matches subject line (supports wildcards)
 // - "label": matches Gmail label ID exactly
+// - "category": matches the kind of automated mail Exo sorted it as
 export const SplitConditionSchema = z.object({
-  type: z.enum(["from", "to", "subject", "label", "has_attachment"]),
+  type: z.enum(["from", "to", "subject", "label", "has_attachment", "category"]),
   value: z.string(),
   negate: z.boolean().optional(),
 });
 
 export type SplitCondition = z.infer<typeof SplitConditionSchema>;
 
+// accountId of a tab that collects mail from every account.
+export const ALL_ACCOUNTS = "*";
+
+// Stands for the inbox itself, both as the open tab and as the place a thread
+// was moved to by hand (which keeps it out of tabs whose rules match it).
+export const INBOX_TAB_ID = "__inbox__";
+
 export const InboxSplitSchema = z.object({
   id: z.string(),
-  accountId: z.string(), // Splits are per-account
+  accountId: z.string(), // One account, or ALL_ACCOUNTS
   name: z.string(),
   icon: z.string().optional(),
   conditions: z.array(SplitConditionSchema),

@@ -1,5 +1,15 @@
 import { useEffect, useRef } from "react";
-import { useAppStore, useSplitFilteredThreads } from "../store";
+import {
+  selectAdvanceThreads,
+  selectInbox,
+  selectOpenThread,
+  selectViewMode,
+  useAppStore,
+  useSplitFilteredThreads,
+} from "../store";
+import { INBOX_TAB_ID, type InboxDesign } from "../../shared/types";
+import { openTab, openThread, setNeedsYou } from "../inbox/actions";
+import { threadNeedsYou } from "../inbox/inbox-model";
 import { batchArchive, batchTrash, batchMarkUnread, batchToggleStar } from "./useBatchActions";
 import { markNavigationActive } from "./useSyncBuffer";
 import { mergeAndThreadSearchResults } from "../utils/searchResults";
@@ -36,7 +46,7 @@ export const THREAD_NAV_EVENT = "gmail-thread-nav";
 type KeyboardMode = "normal" | "compose" | "search";
 
 // Check if user is typing in an input field
-function isInputFocused(): boolean {
+export function isInputFocused(): boolean {
   const active = document.activeElement;
   if (!active) return false;
   const tagName = active.tagName.toLowerCase();
@@ -106,7 +116,6 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
         selectedThreadId,
         focusedThreadEmailId,
         showSettings,
-        viewMode,
         activeSearchQuery,
         activeSearchResults,
         remoteSearchResults,
@@ -118,6 +127,9 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
       } = state;
 
       const isGmail = keyboardBindings === "gmail";
+      const viewMode = selectViewMode(state);
+      // The new look shows the list and the open email together, except in search
+      const isNewInbox = state.inboxDesign === "new" && !activeSearchQuery;
 
       // Store actions are stable references — safe to read from getState()
       const {
@@ -140,6 +152,7 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
       const mode = getKeyboardMode();
       const currentThreads = threadsRef.current;
       const visibleThreads = currentThreads;
+      const advanceThreads = selectAdvanceThreads(state);
 
       // Always allow Escape to close modals or go back in view modes
       if (e.key === "Escape") {
@@ -199,10 +212,12 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
           // just viewing stays highlighted in the list and j/k resume from there.
           // focusedThreadEmailId is full-view-only (which message inside a thread
           // is focused), so it's still correct to clear that.
+          // With the list beside the email there is nowhere to go back to, so it closes.
           e.preventDefault();
           useAppStore.setState({
             viewMode: "split",
             focusedThreadEmailId: null,
+            ...(isNewInbox ? { selectedThreadId: null, selectedEmailId: null } : {}),
           });
           return;
         }
@@ -308,7 +323,7 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
         if (e.key === "i") {
           // g i → go to inbox (priority view)
           e.preventDefault();
-          state.setCurrentSplitId("__people__");
+          state.setCurrentSplitId(isNewInbox ? INBOX_TAB_ID : "__people__");
           // Clear selection — threads ref is stale until next render,
           // so selecting from it would pick from the wrong list.
           setSelectedThreadId(null);
@@ -368,6 +383,18 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
       const { setSelectedDraftId } = state;
 
       const navigateList = (direction: "up" | "down") => {
+        if (isNewInbox) {
+          const current = visibleThreads.findIndex((t) => t.threadId === selectedThreadId);
+          const step = direction === "down" ? 1 : -1;
+          const next = visibleThreads[current === -1 ? 0 : current + step];
+          if (next) {
+            // Leaves the last clicked row or tab, or its focus ring would stay behind
+            if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+            openThread(next);
+          }
+          return;
+        }
+
         // Build combined nav list matching visual render order
         const items: (
           | { type: "draft"; draftId: string }
@@ -515,10 +542,10 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
             setViewMode("split");
           }
         } else {
-          const currentIndex = visibleThreads.findIndex((t) => t.threadId === selectedThreadId);
-          if (currentIndex >= 0 && visibleThreads.length > 1) {
-            const nextIndex = Math.min(currentIndex, visibleThreads.length - 2);
-            const nextThread = visibleThreads.filter((t) => t.threadId !== selectedThreadId)[
+          const currentIndex = advanceThreads.findIndex((t) => t.threadId === selectedThreadId);
+          if (currentIndex >= 0 && advanceThreads.length > 1) {
+            const nextIndex = Math.min(currentIndex, advanceThreads.length - 2);
+            const nextThread = advanceThreads.filter((t) => t.threadId !== selectedThreadId)[
               nextIndex
             ];
             if (viewMode === "full" && nextThread) markThreadAsRead(nextThread.threadId);
@@ -581,10 +608,10 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
             setViewMode("split");
           }
         } else {
-          const currentIndex = visibleThreads.findIndex((t) => t.threadId === selectedThreadId);
-          if (currentIndex >= 0 && visibleThreads.length > 1) {
-            const nextIndex = Math.min(currentIndex, visibleThreads.length - 2);
-            const nextThread = visibleThreads.filter((t) => t.threadId !== selectedThreadId)[
+          const currentIndex = advanceThreads.findIndex((t) => t.threadId === selectedThreadId);
+          if (currentIndex >= 0 && advanceThreads.length > 1) {
+            const nextIndex = Math.min(currentIndex, advanceThreads.length - 2);
+            const nextThread = advanceThreads.filter((t) => t.threadId !== selectedThreadId)[
               nextIndex
             ];
             if (viewMode === "full" && nextThread) markThreadAsRead(nextThread.threadId);
@@ -647,7 +674,9 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
           });
         }
 
-        if (viewMode === "full") {
+        if (isNewInbox) {
+          useAppStore.setState({ selectedThreadId: null, selectedEmailId: null });
+        } else if (viewMode === "full") {
           setViewMode("split");
         }
       };
@@ -711,7 +740,9 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
       // view that hides the tab bar entirely.
       // Custom splits are filter chips within Automated, not top-level tabs.
       const getOrderedSplitIds = (): string[] => {
-        const ids: string[] = ["__people__", "__automated__", "__uncategorized__"];
+        const ids: string[] = isNewInbox
+          ? [INBOX_TAB_ID, ...selectInbox(state).tabs.map(({ split }) => split.id)]
+          : ["__people__", "__automated__", "__uncategorized__"];
         // Only include snoozed when there are snoozed threads with loaded email data
         // for the current account (matches SplitTabs.tsx snoozedCount from useThreadedEmails)
         const hasSnoozed = state.emails.some(
@@ -726,11 +757,13 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
       // --- Helper: navigate to next/prev split tab ---
       const cycleSplit = (direction: "next" | "prev") => {
         const ids = getOrderedSplitIds();
-        const currentIdx = ids.indexOf(currentSplitId ?? ids[0]);
+        // Ids only the old look knows count as the inbox
+        const currentIdx = Math.max(0, ids.indexOf(currentSplitId ?? ids[0]));
         const step = direction === "next" ? 1 : -1;
         const nextIdx = (currentIdx + step + ids.length) % ids.length;
         const nextId = ids[nextIdx];
-        state.setCurrentSplitId(nextId);
+        if (isNewInbox) openTab(nextId);
+        else state.setCurrentSplitId(nextId);
       };
 
       // Normal mode shortcuts (single-key, no modifiers)
@@ -1030,6 +1063,24 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
           }
           break;
 
+        // Correct whether this email needs an answer (new look only)
+        case "i": {
+          const thread = isNewInbox ? selectOpenThread(state) : undefined;
+          if (thread) {
+            e.preventDefault();
+            setNeedsYou(thread, !threadNeedsYou(thread));
+          }
+          break;
+        }
+
+        // Move to a tab (new look only)
+        case "v":
+          if (isNewInbox && selectOpenThread(state)) {
+            e.preventDefault();
+            state.setShowMoveMenu(!state.showMoveMenu);
+          }
+          break;
+
         // Search (exclude Shift+/ which is "?" for help)
         case "/":
           if (!e.shiftKey) {
@@ -1113,8 +1164,9 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
 }
 
 // Available shortcuts for help display — varies by binding preset
-export function getKeyboardShortcuts(bindings: "superhuman" | "gmail") {
+export function getKeyboardShortcuts(bindings: "superhuman" | "gmail", design: InboxDesign | null) {
   const isGmail = bindings === "gmail";
+  const isNew = design === "new";
   return {
     navigation: [
       { key: "j / ↓", description: "Move down" },
@@ -1147,6 +1199,12 @@ export function getKeyboardShortcuts(bindings: "superhuman" | "gmail") {
       ...(isGmail ? [{ key: "Shift+I", description: "Mark as read" }] : []),
       { key: "s", description: "Star / unstar" },
       { key: "h", description: "Snooze" },
+      ...(isNew
+        ? [
+            { key: "i", description: "This needs me / doesn’t need me" },
+            { key: "v", description: "Move to a tab" },
+          ]
+        : []),
       ...(isGmail
         ? [
             { key: "z", description: "Undo last action" },

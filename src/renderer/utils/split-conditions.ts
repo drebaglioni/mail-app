@@ -1,4 +1,9 @@
-import type { InboxSplit, DashboardEmail, LocalDraft } from "../../shared/types";
+import {
+  ALL_ACCOUNTS,
+  type InboxSplit,
+  type DashboardEmail,
+  type LocalDraft,
+} from "../../shared/types";
 
 // Convert a glob-like pattern to a regex
 // Supports: * (matches anything), ? (matches single char)
@@ -93,6 +98,12 @@ export function evaluateCondition(
         false;
       break;
     }
+    case "category": {
+      const category = email.analysis?.automatedCategory;
+      matches =
+        category !== undefined && getConditionPatterns(condition.value, false).includes(category);
+      break;
+    }
   }
   return condition.negate ? !matches : matches;
 }
@@ -115,7 +126,10 @@ export function emailMatchesSplit(email: DashboardEmail, split: InboxSplit): boo
 // "All"/"Priority" inbox instead of being routed into some arbitrary account's
 // exclusive split tab and disappearing from the main view.
 export function threadMatchesSplit(latestEmail: DashboardEmail, split: InboxSplit): boolean {
-  if (!latestEmail.accountId || latestEmail.accountId !== split.accountId) {
+  if (
+    split.accountId !== ALL_ACCOUNTS &&
+    (!latestEmail.accountId || latestEmail.accountId !== split.accountId)
+  ) {
     return false;
   }
   let splitMatches = emailSplitMatchCache.get(latestEmail);
@@ -158,6 +172,9 @@ function evaluateConditionForDraft(
       break;
     case "has_attachment":
       // Drafts don't track attachments in LocalDraft
+      break;
+    case "category":
+      // Only received mail is sorted into categories
       break;
   }
   return condition.negate ? !matches : matches;

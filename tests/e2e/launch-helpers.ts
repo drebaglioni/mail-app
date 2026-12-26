@@ -30,6 +30,8 @@ export async function launchElectronApp(
       NODE_ENV: "test",
       EXO_DEMO_MODE: "true",
       TEST_WORKER_INDEX: String(workerIndex),
+      // Most tests cover the classic look; tests/e2e/new-inbox.spec.ts sets "new"
+      EXO_INBOX_DESIGN: "classic",
       ...extraEnv,
     },
   });

@@ -33,7 +33,11 @@ function ShortcutSection({
 
 export function ShortcutHelp({ isOpen, onClose }: ShortcutHelpProps) {
   const keyboardBindings = useAppStore((s) => s.keyboardBindings);
-  const shortcuts = useMemo(() => getKeyboardShortcuts(keyboardBindings), [keyboardBindings]);
+  const inboxDesign = useAppStore((s) => s.inboxDesign);
+  const shortcuts = useMemo(
+    () => getKeyboardShortcuts(keyboardBindings, inboxDesign),
+    [keyboardBindings, inboxDesign],
+  );
 
   // Handle Escape key to close
   useEffect(() => {

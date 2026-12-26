@@ -244,10 +244,14 @@ export function registerAnalysisIpc(): void {
         emailId,
         newNeedsReply,
         reason,
+        shownReason,
       }: {
         emailId: string;
         newNeedsReply: boolean;
+        /** The user's explanation, which Exo learns from */
         reason?: string;
+        /** Replaces the reason shown beside the email, which the user just overruled */
+        shownReason?: string;
       },
     ): Promise<IpcResponse<{ analysisUpdated: boolean }>> => {
       try {
@@ -264,7 +268,7 @@ export function registerAnalysisIpc(): void {
         saveAnalysis(
           emailId,
           newNeedsReply,
-          originalAnalysis?.reason ?? "User override",
+          shownReason ?? originalAnalysis?.reason ?? "User override",
           undefined,
           originalAnalysis?.senderType,
           originalAnalysis?.automatedCategory,

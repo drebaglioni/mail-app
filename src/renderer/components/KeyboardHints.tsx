@@ -62,12 +62,16 @@ function HintItem({ hint }: { hint: Hint }) {
 export function KeyboardHints() {
   const {
     viewMode,
+    inboxDesign,
     composeState,
     isSearchOpen,
     isCommandPaletteOpen,
     activeSearchQuery,
     selectedThreadIds,
   } = useAppStore();
+
+  // The new look shows its shortcuts beside the list when no email is open
+  if (inboxDesign === "new") return null;
 
   // Don't show hints when search or command palette is open
   if (isSearchOpen || isCommandPaletteOpen) {

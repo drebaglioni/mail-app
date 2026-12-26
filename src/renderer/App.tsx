@@ -1,7 +1,9 @@
-import { useEffect, useState, useCallback, useRef, useMemo } from "react";
+import { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   useAppStore,
+  selectAdvanceThreads,
+  selectViewMode,
   useThreadedEmails,
   type Account,
   type SyncStatus,
@@ -10,6 +12,9 @@ import {
 } from "./store";
 import { EmailList } from "./components/EmailList";
 import { EmailDetail } from "./components/EmailDetail";
+import { Inbox } from "./inbox/Inbox";
+import { NoticeToast } from "./inbox/NoticeToast";
+import { openNextThread } from "./inbox/actions";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { SetupWizard } from "./components/SetupWizard";
 import { SearchBar } from "./components/SearchBar";
@@ -48,6 +53,7 @@ import type {
   ScheduledMessageStats,
   ThemePreference,
   InboxDensity,
+  InboxDesign,
   ScheduledMessage,
   SnoozedEmail,
   IpcResponse,
@@ -612,7 +618,8 @@ export default function App() {
   const showSnoozeMenu = useAppStore((s) => s.showSnoozeMenu);
   const isFindBarOpen = useAppStore((s) => s.isFindBarOpen);
   const isAgentPaletteOpen = useAppStore((s) => s.isAgentPaletteOpen);
-  const viewMode = useAppStore((s) => s.viewMode);
+  const viewMode = useAppStore(selectViewMode);
+  const inboxDesign = useAppStore((s) => s.inboxDesign);
   const activeSearchQuery = useAppStore((s) => s.activeSearchQuery);
   const _activeSearchResults = useAppStore((s) => s.activeSearchResults);
   const expiredAccountIds = useAppStore((s) => s.expiredAccountIds);
@@ -659,6 +666,7 @@ export default function App() {
   const setThemePreference = useAppStore((s) => s.setThemePreference);
   const setResolvedTheme = useAppStore((s) => s.setResolvedTheme);
   const setInboxDensity = useAppStore((s) => s.setInboxDensity);
+  const setInboxDesign = useAppStore((s) => s.setInboxDesign);
   const setKeyboardBindings = useAppStore((s) => s.setKeyboardBindings);
   const setUndoSendDelay = useAppStore((s) => s.setUndoSendDelay);
   const setSendAndArchive = useAppStore((s) => s.setSendAndArchive);
@@ -704,6 +712,7 @@ export default function App() {
         success: boolean;
         data?: {
           inboxDensity?: InboxDensity;
+          inboxDesign?: InboxDesign;
           undoSendDelay?: number;
           sendAndArchive?: boolean;
           keyboardBindings?: "superhuman" | "gmail";
@@ -711,6 +720,7 @@ export default function App() {
           lastSelectedAccountId?: string | null;
         };
       }) => {
+        setInboxDesign(result.data?.inboxDesign ?? "new");
         if (result.success && result.data) {
           if (result.data.inboxDensity) {
             setInboxDensity(result.data.inboxDensity);
@@ -757,10 +767,16 @@ export default function App() {
     setThemePreference,
     setResolvedTheme,
     setInboxDensity,
+    setInboxDesign,
     setKeyboardBindings,
     setUndoSendDelay,
     setSendAndArchive,
   ]);
+
+  // Before paint, so the inbox never shows in the other look's colors
+  useLayoutEffect(() => {
+    document.documentElement.dataset.look = inboxDesign ?? undefined;
+  }, [inboxDesign]);
 
   // Toggle dark class on document.documentElement when resolvedTheme changes
   useEffect(() => {
@@ -785,29 +801,32 @@ export default function App() {
       });
   }, [setSplits]);
 
-  // Hydrate account-scoped split assignments on account switch
+  // Hydrate split assignments on account switch, for every account in "All Inboxes"
+  const assignmentAccountsKey = (
+    currentAccountId ? [currentAccountId] : accounts.map((a) => a.id).sort()
+  ).join(",");
   useEffect(() => {
-    if (!currentAccountId) {
-      setSplitAssignments([]);
-      return;
-    }
-    const targetAccountId = currentAccountId;
-    window.api.splits
-      .getAssignments(targetAccountId)
-      .then((result: { success: boolean; data?: Array<{ threadId: string; splitId: string }> }) => {
-        if (useAppStore.getState().currentAccountId !== targetAccountId) return;
-        if (result.success && result.data) {
-          setSplitAssignments(result.data);
-        } else {
-          setSplitAssignments([]);
-        }
-      })
-      .catch((err: unknown) => {
-        if (useAppStore.getState().currentAccountId !== targetAccountId) return;
-        console.error("Failed to load split assignments:", err);
-        setSplitAssignments([]);
-      });
-  }, [currentAccountId, setSplitAssignments]);
+    let cancelled = false;
+    const targetAccountIds = assignmentAccountsKey ? assignmentAccountsKey.split(",") : [];
+    Promise.all(
+      targetAccountIds.map((accountId) =>
+        window.api.splits
+          .getAssignments(accountId)
+          .then((result: IpcResponse<Array<{ threadId: string; splitId: string }>>) =>
+            result.success ? result.data : [],
+          )
+          .catch((err: unknown) => {
+            console.error("Failed to load split assignments:", err);
+            return [];
+          }),
+      ),
+    ).then((perAccount) => {
+      if (!cancelled) setSplitAssignments(perAccount.flat());
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [assignmentAccountsKey, setSplitAssignments]);
 
   // Load snippets on mount (stored in electron-store, independent of sync)
   useEffect(() => {
@@ -912,7 +931,10 @@ export default function App() {
           // Now safe to flip currentAccountId — store.emails has every
           // account's data, so useThreadedEmails will resolve the full
           // union on first paint.
-          setCurrentAccountId(initialAccountId);
+          // Setting it again would close whatever has been opened in the meantime.
+          if (useAppStore.getState().currentAccountId !== initialAccountId) {
+            setCurrentAccountId(initialAccountId);
+          }
 
           if (primaryAccount) {
             // Identify user in PostHog using primary email
@@ -2256,15 +2278,20 @@ export default function App() {
         {/* Split mode: dense email list — kept mounted (hidden) in full mode AND
            during search, so going back is instant and keeps the scroll position,
            and so useBodyPreload keeps running while reading. */}
-        <div
-          className={viewMode === "split" && !activeSearchQuery ? "flex-1 flex flex-col" : ""}
-          style={{ display: viewMode === "split" && !activeSearchQuery ? undefined : "none" }}
-        >
-          <EmailList />
-        </div>
+        {inboxDesign === "classic" && (
+          <div
+            className={viewMode === "split" && !activeSearchQuery ? "flex-1 flex flex-col" : ""}
+            style={{ display: viewMode === "split" && !activeSearchQuery ? undefined : "none" }}
+          >
+            <EmailList />
+          </div>
+        )}
+        {inboxDesign === "new" && <Inbox isHidden={!!activeSearchQuery} />}
 
-        {/* Full mode: full email detail view */}
-        {viewMode === "full" && <EmailDetail isFullView />}
+        {/* Full mode: full email detail view. The new look has its own, beside the list. */}
+        {viewMode === "full" && (inboxDesign === "classic" || activeSearchQuery) && (
+          <EmailDetail isFullView />
+        )}
       </div>
 
       {/* Keyboard hints bar */}
@@ -2306,6 +2333,7 @@ export default function App() {
       <div className="fixed bottom-4 left-4 z-50 flex flex-col gap-2">
         <UndoSendToast />
         <UndoActionToast />
+        <NoticeToast />
         <DraftEditLearnedToast />
         <AnalysisOverrideLearnedToast />
         <GlobalErrorToast />
@@ -2332,6 +2360,9 @@ function SnoozeOverlay() {
   } = useAppStore();
   const setShowSnoozeMenu = useAppStore((s) => s.setShowSnoozeMenu);
   const { threads: currentThreads } = useThreadedEmails();
+  const isNewLook = useAppStore((s) => s.inboxDesign === "new" && !s.activeSearchQuery);
+  // Read once on opening: by the time a snooze is saved, the thread may have left the list
+  const [advanceThreads] = useState(() => selectAdvanceThreads(useAppStore.getState()));
 
   const selectedEmail = emails.find((e) => e.id === selectedEmailId);
 
@@ -2453,12 +2484,17 @@ function SnoozeOverlay() {
 
               const snoozedThreadId = snoozedEmail.threadId;
 
-              useAppStore.setState({
-                selectedThreadId: nextThreadId,
-                selectedEmailId: nextEmailId,
-                showSnoozeMenu: false,
-                viewMode: "split" as const,
-              });
+              if (isNewLook) {
+                setShowSnoozeMenu(false);
+                openNextThread(advanceThreads, snoozedThreadId);
+              } else {
+                useAppStore.setState({
+                  selectedThreadId: nextThreadId,
+                  selectedEmailId: nextEmailId,
+                  showSnoozeMenu: false,
+                  viewMode: "split" as const,
+                });
+              }
 
               useAppStore.setState((state) => {
                 const newSnoozedIds = new Set(state.snoozedThreadIds);

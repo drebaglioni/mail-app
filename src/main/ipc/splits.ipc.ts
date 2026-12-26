@@ -2,7 +2,13 @@ import { ipcMain } from "electron";
 import Store from "electron-store";
 import { randomUUID } from "crypto";
 import { stripJsonFences } from "../../shared/strip-json-fences";
-import { type InboxSplit, type IpcResponse, InboxSplitSchema } from "../../shared/types";
+import {
+  ALL_ACCOUNTS,
+  INBOX_TAB_ID,
+  type InboxSplit,
+  type IpcResponse,
+  InboxSplitSchema,
+} from "../../shared/types";
 import { getDataDir } from "../data-dir";
 import { getEmailsByThread, setThreadArchiveKeepOverride } from "../db";
 import { createMessage } from "../services/llm-router";
@@ -11,6 +17,14 @@ import {
   readSuperhumanSplits,
   convertSuperhumanSplits,
 } from "../services/superhuman-import";
+import {
+  TabRulesRequestSchema,
+  buildTabRulesPrompt,
+  parseTabRules,
+  starterTabs,
+  type TabRules,
+  type TabRulesRequest,
+} from "../services/tab-rules";
 import { createLogger } from "../services/logger";
 import { getModelIdForFeature } from "./settings.ipc";
 
@@ -22,6 +36,7 @@ const discoveredPaths = new Map<string, string>();
 type SplitsStore = {
   splits: InboxSplit[];
   splitAssignments: Record<string, Record<string, string>>;
+  starterTabsAdded: boolean;
 };
 
 let _store: Store<SplitsStore> | null = null;
@@ -33,6 +48,7 @@ function getStore(): Store<SplitsStore> {
       defaults: {
         splits: [],
         splitAssignments: {},
+        starterTabsAdded: false,
       },
     });
   }
@@ -40,7 +56,16 @@ function getStore(): Store<SplitsStore> {
 }
 
 function getSplits(): InboxSplit[] {
-  return getStore().get("splits");
+  const splits = getStore().get("splits");
+  if (getStore().get("starterTabsAdded")) return splits;
+  // Once only, so a starter tab the user removes stays removed.
+  const withStarters = [...splits, ...starterTabs(splits)];
+  getStore().set({ splits: withStarters, starterTabsAdded: true });
+  return withStarters;
+}
+
+function appliesToAccount(split: InboxSplit, accountId: string): boolean {
+  return split.accountId === accountId || split.accountId === ALL_ACCOUNTS;
 }
 
 function saveSplits(splits: InboxSplit[]): void {
@@ -74,18 +99,12 @@ function pruneAssignmentsAgainstSplits(
   assignmentsByAccount: Record<string, Record<string, string>>,
   splits: InboxSplit[],
 ): Record<string, Record<string, string>> {
-  const splitIdsByAccount = new Map<string, Set<string>>();
-  for (const split of splits) {
-    if (!splitIdsByAccount.has(split.accountId)) {
-      splitIdsByAccount.set(split.accountId, new Set());
-    }
-    splitIdsByAccount.get(split.accountId)!.add(split.id);
-  }
-
   const cleaned: Record<string, Record<string, string>> = {};
   for (const [accountId, assignments] of Object.entries(assignmentsByAccount)) {
-    const validSplitIds = splitIdsByAccount.get(accountId);
-    if (!validSplitIds || validSplitIds.size === 0) continue;
+    const validSplitIds = new Set([
+      INBOX_TAB_ID,
+      ...splits.filter((split) => appliesToAccount(split, accountId)).map((split) => split.id),
+    ]);
 
     const accountCleaned: Record<string, string> = {};
     for (const [threadId, splitId] of Object.entries(assignments)) {
@@ -333,8 +352,10 @@ export function registerSplitsIpc(): void {
       { accountId, threadId, splitId }: { accountId: string; threadId: string; splitId: string },
     ): Promise<IpcResponse<void>> => {
       try {
-        const split = getSplits().find((s) => s.accountId === accountId && s.id === splitId);
-        if (!split) {
+        const isKnown =
+          splitId === INBOX_TAB_ID ||
+          getSplits().some((s) => s.id === splitId && appliesToAccount(s, accountId));
+        if (!isKnown) {
           return {
             success: false,
             error: `Split ${splitId} not found for account ${accountId}`,
@@ -473,6 +494,35 @@ export function registerSplitsIpc(): void {
         return { success: true, data: { suggestions } };
       } catch (error) {
         log.error({ err: error }, `[SplitSuggest] failed for thread ${threadId}`);
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : "Unknown error",
+        };
+      }
+    },
+  );
+
+  // Turn a description in the user's own words into rules for a new tab
+  ipcMain.handle(
+    "splits:suggest-rules",
+    async (_, request: TabRulesRequest): Promise<IpcResponse<TabRules>> => {
+      try {
+        const response = await createMessage(
+          {
+            model: getModelIdForFeature("analysis"),
+            max_tokens: 600,
+            messages: [
+              { role: "user", content: buildTabRulesPrompt(TabRulesRequestSchema.parse(request)) },
+            ],
+          },
+          { caller: "splits-suggest-rules", feature: "analysis" },
+        );
+        const text = response.content
+          .flatMap((part) => (part.type === "text" ? [part.text] : []))
+          .join("\n");
+        return { success: true, data: parseTabRules(text) };
+      } catch (error) {
+        log.error({ err: error }, "[SplitRules] could not turn a description into rules");
         return {
           success: false,
           error: error instanceof Error ? error.message : "Unknown error",

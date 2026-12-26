@@ -148,27 +148,19 @@ function UndoSendToastItem({ item }: { item: UndoSendItem }) {
   }, [item, doSend]);
 
   return (
-    <div className="bg-[var(--exo-bg-app)] text-white rounded-lg shadow-lg flex items-center justify-between px-4 py-3 min-w-[280px]">
+    <div className="exo-toast">
       <span className="text-sm">
         {sendError ? <span className="text-red-400">{sendError}</span> : "Message sent."}
       </span>
       {!sentRef.current && !sendError && (
         <button
           onClick={handleUndo}
-          className="ml-4 text-sm font-medium text-[var(--exo-accent)] hover:text-[var(--exo-accent)] transition-colors flex-shrink-0"
           title={navigator.platform.includes("Mac") ? "Cmd+Z" : "Ctrl+Z"}
         >
           Undo
         </button>
       )}
-      {sendError && (
-        <button
-          onClick={handleUndo}
-          className="ml-4 text-sm font-medium text-[var(--exo-accent)] hover:text-[var(--exo-accent)] transition-colors flex-shrink-0"
-        >
-          Edit
-        </button>
-      )}
+      {sendError && <button onClick={handleUndo}>Edit</button>}
     </div>
   );
 }

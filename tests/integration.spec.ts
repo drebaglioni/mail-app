@@ -20,6 +20,7 @@ test.describe("Exo Integration Tests", () => {
       args: [path.join(__dirname, "../out/main/index.js")],
       env: {
         ...process.env,
+        EXO_INBOX_DESIGN: "classic",
         NODE_ENV: "test",
         EXO_TEST_MODE: "true",
       },

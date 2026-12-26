@@ -15,6 +15,7 @@ import {
   DEFAULT_STYLE_PROMPT,
   DEFAULT_AGENT_DRAFTER_PROMPT,
   DEFAULT_MODEL_CONFIG,
+  InboxDesignSchema,
   MODEL_TIER_IDS,
   normalizeCodexModelId,
   resolveModelId,
@@ -146,6 +147,11 @@ export function getConfig(): Config {
       migrated[key] = legacyTier;
     }
     config.modelConfig = migrated;
+    needsSave = true;
+  }
+
+  if (!config.inboxDesign) {
+    config.inboxDesign = "new";
     needsSave = true;
   }
 
@@ -344,7 +350,13 @@ export function registerSettingsIpc(): void {
   // Get current config
   ipcMain.handle("settings:get", async (): Promise<IpcResponse<Config>> => {
     try {
-      return { success: true, data: getConfig() };
+      // Lets a test pick the look without writing to the settings file, which
+      // other tests running at the same time share.
+      const forcedDesign = InboxDesignSchema.safeParse(process.env.EXO_INBOX_DESIGN).data;
+      return {
+        success: true,
+        data: { ...getConfig(), ...(forcedDesign && { inboxDesign: forcedDesign }) },
+      };
     } catch (error) {
       return {
         success: false,

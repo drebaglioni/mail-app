@@ -69,6 +69,7 @@ test.describe("Real-Gmail Layer 9a — cached .dev-data", () => {
       args: [path.join(__dirname, "..", "..", "out", "main", "index.js")],
       env: {
         ...process.env,
+        EXO_INBOX_DESIGN: "classic",
         NODE_ENV: "test",
         // NOT demo mode — we want the real Gmail flow against the test
         // account. EXO_DEMO_MODE intentionally unset.

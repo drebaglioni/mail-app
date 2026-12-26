@@ -81,6 +81,7 @@ test.describe("Real-Gmail Layer 9b — full sync", () => {
       args: [path.join(__dirname, "..", "..", "out", "main", "index.js")],
       env: {
         ...process.env,
+        EXO_INBOX_DESIGN: "classic",
         NODE_ENV: "test",
         EXO_DEMO_MODE: "",
         EXO_DISABLE_PREFETCH: "true",

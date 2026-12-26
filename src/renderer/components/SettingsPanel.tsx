@@ -13,6 +13,7 @@ import {
   type EAConfig,
   type Config,
   type InboxDensity,
+  type InboxDesign,
   type Signature,
   type McpServerConfig,
   type ModelConfig,
@@ -53,6 +54,8 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
     setResolvedTheme,
     inboxDensity,
     setInboxDensity,
+    inboxDesign,
+    setInboxDesign,
     keyboardBindings,
     setKeyboardBindings,
     undoSendDelaySeconds,
@@ -429,6 +432,11 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
   const handleDensityChange = async (density: InboxDensity) => {
     setInboxDensity(density);
     await window.api.settings.set({ inboxDensity: density });
+  };
+
+  const handleDesignChange = async (design: InboxDesign) => {
+    setInboxDesign(design);
+    await window.api.settings.set({ inboxDesign: design });
   };
 
   const handleUndoSendDelayChange = async (seconds: number) => {
@@ -885,7 +893,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
             data-active={activeTab === "splits" ? "true" : undefined}
             className="exo-signal-tab px-4 py-2 text-sm font-medium transition-colors focus:outline-none"
           >
-            Splits
+            {inboxDesign === "new" ? "Tabs" : "Splits"}
           </button>
           <button
             onClick={() => setActiveTab("snippets")}
@@ -1010,31 +1018,62 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                 </div>
               </div>
 
-              {/* Inbox Density */}
+              {/* Inbox design */}
               <div className="exo-settings-card p-5 mb-6">
                 <div className="mb-4">
-                  <h3 className="font-semibold exo-text-primary exo-micro-label">Inbox Density</h3>
+                  <h3 className="font-semibold exo-text-primary exo-micro-label">Inbox look</h3>
                   <p className="text-sm exo-text-secondary mt-1">
-                    Choose between the spacious default and a tighter power-user inbox.
+                    New puts the people who need you first, with the email beside the list. Classic
+                    is how Exo looked before. You can switch back any time.
                   </p>
                 </div>
                 <div className="flex space-x-2">
                   <button
-                    onClick={() => handleDensityChange("default")}
-                    data-active={inboxDensity === "default" ? "true" : undefined}
+                    onClick={() => handleDesignChange("new")}
+                    data-active={inboxDesign === "new" ? "true" : undefined}
                     className="exo-signal-tab px-4 py-2 text-sm font-medium transition-colors focus:outline-none"
                   >
-                    Spacious
+                    New
                   </button>
                   <button
-                    onClick={() => handleDensityChange("compact")}
-                    data-active={inboxDensity === "compact" ? "true" : undefined}
+                    onClick={() => handleDesignChange("classic")}
+                    data-active={inboxDesign === "classic" ? "true" : undefined}
                     className="exo-signal-tab px-4 py-2 text-sm font-medium transition-colors focus:outline-none"
                   >
-                    Compact
+                    Classic
                   </button>
                 </div>
               </div>
+
+              {/* Inbox Density: only the classic list has two sizes */}
+              {inboxDesign === "classic" && (
+                <div className="exo-settings-card p-5 mb-6">
+                  <div className="mb-4">
+                    <h3 className="font-semibold exo-text-primary exo-micro-label">
+                      Inbox Density
+                    </h3>
+                    <p className="text-sm exo-text-secondary mt-1">
+                      Choose between the spacious default and a tighter power-user inbox.
+                    </p>
+                  </div>
+                  <div className="flex space-x-2">
+                    <button
+                      onClick={() => handleDensityChange("default")}
+                      data-active={inboxDensity === "default" ? "true" : undefined}
+                      className="exo-signal-tab px-4 py-2 text-sm font-medium transition-colors focus:outline-none"
+                    >
+                      Spacious
+                    </button>
+                    <button
+                      onClick={() => handleDensityChange("compact")}
+                      data-active={inboxDensity === "compact" ? "true" : undefined}
+                      className="exo-signal-tab px-4 py-2 text-sm font-medium transition-colors focus:outline-none"
+                    >
+                      Compact
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Keyboard Bindings */}
               <div className="exo-settings-card p-5 mb-6">

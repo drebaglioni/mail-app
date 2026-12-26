@@ -449,7 +449,10 @@ export function SnoozeMenu({ emailId, threadId, accountId, onSnooze, onClose }: 
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape") return;
+      // Or the app's own Escape would also close the email behind this menu
+      e.stopPropagation();
+      onClose();
     };
     document.addEventListener("mousedown", handleClick);
     document.addEventListener("keydown", handleKeyDown);
