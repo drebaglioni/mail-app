@@ -1,7 +1,39 @@
 import { execFile, spawn } from "child_process";
+import { mkdtemp, rm } from "fs/promises";
+import { tmpdir } from "os";
+import { join } from "path";
+import { promisify } from "util";
+import semver from "semver";
 import { createLogger } from "./logger";
 
 const log = createLogger("codex-service");
+const execFileAsync = promisify(execFile);
+
+/**
+ * Oldest Codex CLI on which every restriction below was checked to take effect.
+ * 0.150.0 accepts the same flags but still offers tools for reading installed
+ * skills, so "the CLI didn't reject the flags" is not a sufficient check.
+ */
+const MIN_CODEX_CLI_VERSION = "0.160.0";
+
+/**
+ * Prompts contain email text from arbitrary senders, so the model must not be
+ * able to reach the user's files. The read-only sandbox only blocks writes, and
+ * disabling shell_tool alone leaves other ways to read: view_image opens any
+ * path, and apps, plugins and MCP servers bring their own tools.
+ */
+const NO_LOCAL_ACCESS_FLAGS = ["shell_tool", "view_image", "apps", "plugins"].flatMap((feature) => [
+  "--disable",
+  feature,
+]);
+
+/**
+ * apply_patch has no feature flag, and it reports whether given text exists in a
+ * file. Running with no execution environment makes it (and any other tool that
+ * touches the machine) fail. This setting is undocumented, hence the flags above
+ * as well.
+ */
+const NO_LOCAL_ACCESS_ENV = { CODEX_EXEC_SERVER_URL: "none" };
 
 export interface CodexAuthStatus {
   cliAvailable: boolean;
@@ -12,7 +44,6 @@ export interface CodexAuthStatus {
 export interface CodexExecOptions {
   model?: string;
   cliPath?: string;
-  cwd?: string;
   timeoutMs?: number;
   signal?: AbortSignal;
 }
@@ -57,12 +88,25 @@ export async function getCodexAuthStatus(cliPath: string = "codex"): Promise<Cod
   });
 }
 
+/** Refuses to run on a CLI where the local-access restrictions are unverified. */
+async function assertSupportedCodexCli(cliPath: string, signal?: AbortSignal): Promise<void> {
+  const { stdout } = await execFileAsync(cliPath, ["--version"], { timeout: 10_000, signal });
+  const version = semver.coerce(stdout, { includePrerelease: true });
+  if (version && semver.gte(version, MIN_CODEX_CLI_VERSION)) return;
+
+  throw new Error(
+    `Codex CLI ${version?.version ?? "(unknown version)"} is not supported. Exo needs ${MIN_CODEX_CLI_VERSION} or newer to stop emails from making Codex read files on this computer. Update it (for example: npm install -g @openai/codex@latest) and retry.`,
+  );
+}
+
 export async function runCodexExec(
   prompt: string,
   opts: CodexExecOptions = {},
 ): Promise<CodexExecResult> {
   const cliPath = opts.cliPath || "codex";
   const timeoutMs = opts.timeoutMs ?? 120_000;
+
+  await assertSupportedCodexCli(cliPath, opts.signal);
 
   try {
     return await runCodexExecOnce(prompt, {
@@ -98,12 +142,32 @@ export async function runCodexExec(
   }
 }
 
+type ResolvedCodexExecOptions = CodexExecOptions &
+  Required<Pick<CodexExecOptions, "cliPath" | "timeoutMs">>;
+
 async function runCodexExecOnce(
   prompt: string,
-  opts: Required<Pick<CodexExecOptions, "cliPath" | "timeoutMs">> &
-    Omit<CodexExecOptions, "cliPath" | "timeoutMs">,
+  opts: ResolvedCodexExecOptions,
+): Promise<CodexExecResult> {
+  // Codex loads AGENTS.md and .codex/ config from its working directory, and puts
+  // the path in the prompt, so give it an empty one rather than wherever Exo runs.
+  const cwd = await mkdtemp(join(tmpdir(), "exo-codex-"));
+  try {
+    return await spawnCodexExec(prompt, opts, cwd);
+  } finally {
+    await rm(cwd, { recursive: true, force: true }).catch((err: unknown) =>
+      log.warn({ err }, "[Codex] Could not remove temporary working directory"),
+    );
+  }
+}
+
+async function spawnCodexExec(
+  prompt: string,
+  opts: ResolvedCodexExecOptions,
+  cwd: string,
 ): Promise<CodexExecResult> {
   const args: string[] = [
+    ...NO_LOCAL_ACCESS_FLAGS,
     "--sandbox",
     "read-only",
     "--ask-for-approval",
@@ -111,6 +175,9 @@ async function runCodexExecOnce(
     "exec",
     "--skip-git-repo-check",
     "--ephemeral",
+    // config.toml is where MCP servers are declared. Login still comes from
+    // CODEX_HOME, except for users whose config.toml moves it to the keychain.
+    "--ignore-user-config",
     "--json",
   ];
 
@@ -121,8 +188,8 @@ async function runCodexExecOnce(
 
   return new Promise((resolve, reject) => {
     const child = spawn(opts.cliPath, args, {
-      cwd: opts.cwd || process.cwd(),
-      env: process.env,
+      cwd,
+      env: { ...process.env, ...NO_LOCAL_ACCESS_ENV },
       stdio: ["pipe", "pipe", "pipe"],
       signal: opts.signal,
     });
@@ -175,7 +242,7 @@ async function runCodexExecOnce(
 }
 
 export async function testCodexConnection(
-  opts: Pick<CodexExecOptions, "cliPath" | "model" | "cwd"> = {},
+  opts: Pick<CodexExecOptions, "cliPath" | "model"> = {},
 ): Promise<void> {
   const res = await runCodexExec("Reply with exactly READY and nothing else.", {
     ...opts,
@@ -201,6 +268,9 @@ function normalizeCodexError(message: string): string {
     /--skip-git-repo-check was not specified/i.test(message)
   ) {
     return "Codex blocked this run because the current directory is not trusted. Exo now passes --skip-git-repo-check automatically; if this persists, update Codex CLI and retry.";
+  }
+  if (/unknown feature flag/i.test(message)) {
+    return `This Codex CLI version no longer recognizes a setting Exo uses to block file access, so the request was not run. Update Exo, or install an earlier Codex CLI (${MIN_CODEX_CLI_VERSION} or newer). Details: ${message}`;
   }
   return message;
 }
