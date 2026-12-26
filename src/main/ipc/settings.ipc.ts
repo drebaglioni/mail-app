@@ -62,7 +62,6 @@ function getStore(): Store<{ config: Config }> {
           modelConfig: DEFAULT_MODEL_CONFIG,
           dryRun: false,
           aiProvider: "codex" as const,
-          enableAnthropicFallback: true,
           codex: {
             model: "gpt-5.5",
           },
@@ -155,10 +154,6 @@ export function getConfig(): Config {
     config.aiProvider = "codex";
     needsSave = true;
   }
-  if (config.enableAnthropicFallback === undefined) {
-    config.enableAnthropicFallback = true;
-    needsSave = true;
-  }
   if (!config.codex) {
     config.codex = { model: "gpt-5.5" };
     needsSave = true;
@@ -207,24 +202,37 @@ export function getModelIdForFeature(feature: keyof ModelConfig): string {
 }
 
 /**
+ * The Anthropic API key, but only if the user chose the Anthropic API as their
+ * provider. Usage on it is billed separately, so a key that merely happens to
+ * be saved or set in the environment must never be used. Without a key, the
+ * Claude agent uses the user's own Claude Code login.
+ */
+export function getPaidAnthropicKey(config: Config): string | undefined {
+  if (config.aiProvider !== "anthropic") return undefined;
+  return config.anthropicApiKey || process.env.ANTHROPIC_API_KEY || undefined;
+}
+
+/** Whether llm-router has a provider to send calls to. Codex needs no API key. */
+export function isLlmConfigured(): boolean {
+  const config = getConfig();
+  return config.aiProvider !== "anthropic" || Boolean(getPaidAnthropicKey(config));
+}
+
+/**
  * Resolve which search backend sender lookup should use, plus the Exa key,
- * plus whether an Anthropic API key is configured. The Anthropic flag lets
- * the extension know whether the Anthropic web_search fallback is even an
- * option — relevant on the Ollama+Exa-only path where there's no Anthropic
- * key at all, and silently falling back would just produce an AuthError.
+ * plus whether the AI provider can search the web itself. Without that flag,
+ * falling back from Exa would silently produce an AuthError.
  */
 export function getSenderLookupConfig(): {
   provider: SenderLookupProvider;
   exaApiKey: string;
-  anthropicConfigured: boolean;
+  builtInSearchAvailable: boolean;
 } {
   const config = getConfig();
   return {
     provider: config.senderLookupProvider ?? "anthropic",
     exaApiKey: config.exaApiKey ?? "",
-    // process.env fallback covers dev (.env) and packaged builds where the
-    // SDK reads ANTHROPIC_API_KEY directly. Same lookup the LLM service uses.
-    anthropicConfigured: Boolean(config.anthropicApiKey || process.env.ANTHROPIC_API_KEY),
+    builtInSearchAvailable: isLlmConfigured(),
   };
 }
 
@@ -396,13 +404,11 @@ export function registerSettingsIpc(): void {
         } else {
           delete process.env.ANTHROPIC_API_KEY;
         }
-        agentCoordinator.updateConfig({
-          anthropicApiKey: newConfig.anthropicApiKey || undefined,
-        });
       }
 
-      if ("aiProvider" in config || "codex" in config) {
+      if ("anthropicApiKey" in config || "aiProvider" in config || "codex" in config) {
         agentCoordinator.updateConfig({
+          anthropicApiKey: getPaidAnthropicKey(newConfig),
           aiProvider: newConfig.aiProvider ?? "codex",
           codex: {
             model: newConfig.codex?.model || "gpt-5.5",

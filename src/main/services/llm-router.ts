@@ -2,11 +2,8 @@ import type {
   MessageCreateParamsNonStreaming,
   Message,
 } from "@anthropic-ai/sdk/resources/messages";
-import { createLogger } from "./logger";
 import { createMessage as createAnthropicMessage, recordStreamingCall } from "./llm-service";
 import { runCodexExec } from "./codex-service";
-
-const log = createLogger("llm-router");
 
 interface CreateOptions {
   caller: string;
@@ -30,28 +27,15 @@ export async function createMessage(
   options: CreateOptions,
 ): Promise<Message> {
   const runtimeConfig = await getRuntimeAiConfig();
-  const primary = runtimeConfig.aiProvider;
 
-  if (primary === "anthropic") {
+  if (runtimeConfig.aiProvider === "anthropic") {
     return createAnthropicMessage(params, options);
   }
 
+  // Codex runs on the user's ChatGPT plan. If it fails, fail: falling back to
+  // the Anthropic API would spend paid credits without the user choosing to.
   const codexModel = resolveCodexModel(runtimeConfig, options.feature);
-  try {
-    return await createCodexMessage(params, options, codexModel, runtimeConfig.codexCliPath);
-  } catch (error) {
-    if (runtimeConfig.enableAnthropicFallback && runtimeConfig.hasAnthropicAuth) {
-      log.warn(
-        {
-          err: error,
-          caller: options.caller,
-        },
-        "[LLM] Codex failed, falling back to Anthropic",
-      );
-      return createAnthropicMessage(params, options);
-    }
-    throw error;
-  }
+  return createCodexMessage(params, options, codexModel, runtimeConfig.codexCliPath);
 }
 
 async function createCodexMessage(
@@ -165,8 +149,6 @@ function resolveCodexModel(config: RuntimeAiConfig, feature?: string): string {
 
 interface RuntimeAiConfig {
   aiProvider: AiProvider;
-  enableAnthropicFallback: boolean;
-  hasAnthropicAuth: boolean;
   codexModel: string;
   codexModelOverrides?: Record<string, string>;
   codexCliPath?: string;
@@ -176,8 +158,6 @@ async function getRuntimeAiConfig(): Promise<RuntimeAiConfig> {
   if (process.env.EXO_EVAL_MODE === "true") {
     return {
       aiProvider: "codex",
-      enableAnthropicFallback: false,
-      hasAnthropicAuth: false,
       codexModel: process.env.EXO_EVAL_CODEX_MODEL || "gpt-5.5",
       codexModelOverrides: {},
       codexCliPath: undefined,
@@ -192,8 +172,6 @@ async function getRuntimeAiConfig(): Promise<RuntimeAiConfig> {
   if (process.env.EXO_TEST_MODE === "true" || process.env.EXO_DEMO_MODE === "true") {
     return {
       aiProvider: "anthropic",
-      enableAnthropicFallback: false,
-      hasAnthropicAuth: true,
       codexModel: "gpt-5.5",
       codexModelOverrides: {},
       codexCliPath: undefined,
@@ -204,8 +182,6 @@ async function getRuntimeAiConfig(): Promise<RuntimeAiConfig> {
   const cfg = settings.getConfig();
   return {
     aiProvider: cfg.aiProvider ?? "codex",
-    enableAnthropicFallback: cfg.enableAnthropicFallback ?? true,
-    hasAnthropicAuth: Boolean(cfg.anthropicApiKey || process.env.ANTHROPIC_API_KEY),
     codexModel: cfg.codex?.model || "gpt-5.5",
     codexModelOverrides: { ...DEFAULT_CODEX_MODEL_OVERRIDES, ...cfg.codex?.modelOverrides },
     codexCliPath: cfg.codex?.cliPath,

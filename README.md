@@ -172,11 +172,16 @@ https://github.com/user-attachments/assets/442f5320-2bec-4348-937d-48ad2100552e
 npm install
 ```
 
-### 2. Set API Key
+### 2. Connect your ChatGPT plan
+
+AI features run on a ChatGPT subscription through the Codex CLI, with no API key or separate bill:
 
 ```bash
-export ANTHROPIC_API_KEY=your_key_here
+npm install -g @openai/codex
+codex login
 ```
+
+Choose ChatGPT when signing in. Exo refuses to run if Codex is signed in with an API key, because that is billed separately.
 
 ### 3. Run
 

@@ -1210,20 +1210,7 @@ When you see emails in a thread where ${eaName} is coordinating scheduling with 
       this.activeAgentTaskIds.set(emailId, taskId);
 
       // Launch the agent and await its actual completion (not just startup)
-      const providerId = getDefaultAgentProviderId();
-      try {
-        await agentCoordinator.runAgent(taskId, [providerId], prompt, context);
-      } catch (err) {
-        if (providerId !== "claude") {
-          log.warn(
-            { err: err },
-            `[Prefetch] Provider ${providerId} failed for ${emailId}, retrying with Claude`,
-          );
-          await agentCoordinator.runAgent(taskId, ["claude"], prompt, context);
-        } else {
-          throw err;
-        }
-      }
+      await agentCoordinator.runAgent(taskId, [getDefaultAgentProviderId()], prompt, context);
       await agentCoordinator.waitForCompletion(taskId);
 
       // Link the draft record to the agent task so the trace can be loaded later

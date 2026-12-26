@@ -29,6 +29,33 @@ export interface CodexExecResult {
   rawStderr: string;
 }
 
+/**
+ * Codex bills a paid API account instead of the ChatGPT plan when it was signed
+ * in with an API key, or when CODEX_API_KEY is set even alongside a plan login.
+ * Matches only the plan login; "Not logged in" and API-key logins must not pass.
+ */
+function isPlanLogin(statusText: string): boolean {
+  return /logged in using chatgpt/i.test(statusText);
+}
+
+/** What the user has to fix before Codex can run on their plan, or null if it can. */
+export function getCodexLoginProblem(auth: CodexAuthStatus): string | null {
+  if (!auth.cliAvailable) {
+    return "Codex isn't installed. Install it, then run `codex login` and choose ChatGPT.";
+  }
+  if (!auth.authenticated) {
+    return "Codex isn't signed in with your ChatGPT plan. Run `codex login` and choose ChatGPT.";
+  }
+  return null;
+}
+
+function envWithoutApiKeys(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  delete env.CODEX_API_KEY;
+  delete env.OPENAI_API_KEY;
+  return env;
+}
+
 export async function getCodexAuthStatus(cliPath: string = "codex"): Promise<CodexAuthStatus> {
   return new Promise((resolve) => {
     execFile(cliPath, ["login", "status"], { timeout: 10_000 }, (error, stdout, stderr) => {
@@ -41,7 +68,7 @@ export async function getCodexAuthStatus(cliPath: string = "codex"): Promise<Cod
         const text = (stderr || stdout || error.message || "").trim();
         resolve({
           cliAvailable: true,
-          authenticated: /logged in/i.test(text),
+          authenticated: isPlanLogin(text),
           statusText: text || undefined,
         });
         return;
@@ -50,7 +77,7 @@ export async function getCodexAuthStatus(cliPath: string = "codex"): Promise<Cod
       const text = (stdout || stderr || "").trim();
       resolve({
         cliAvailable: true,
-        authenticated: /logged in/i.test(text),
+        authenticated: isPlanLogin(text),
         statusText: text || undefined,
       });
     });
@@ -63,6 +90,11 @@ export async function runCodexExec(
 ): Promise<CodexExecResult> {
   const cliPath = opts.cliPath || "codex";
   const timeoutMs = opts.timeoutMs ?? 120_000;
+
+  // Checked on every run: the login can change outside Exo at any time, and
+  // this takes about 50ms against a request of several seconds.
+  const loginProblem = getCodexLoginProblem(await getCodexAuthStatus(cliPath));
+  if (loginProblem) throw new Error(loginProblem);
 
   try {
     return await runCodexExecOnce(prompt, {
@@ -122,7 +154,7 @@ async function runCodexExecOnce(
   return new Promise((resolve, reject) => {
     const child = spawn(opts.cliPath, args, {
       cwd: opts.cwd || process.cwd(),
-      env: process.env,
+      env: envWithoutApiKeys(),
       stdio: ["pipe", "pipe", "pipe"],
       signal: opts.signal,
     });

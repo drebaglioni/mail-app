@@ -10,7 +10,7 @@ import {
   getRecentSentEmailsWithBody,
 } from "../db";
 import type { GmailClient } from "./gmail-client";
-import { createMessage } from "./llm-service";
+import { createMessage } from "./llm-router";
 import { getFeatureModelConfig } from "../ipc/settings.ipc";
 import { stripQuotedContent } from "./strip-quoted-content";
 import { createLogger } from "./logger";
@@ -467,7 +467,7 @@ export async function inferStyleFromSentEmails(
         },
       ],
     },
-    { caller: "style-inference", provider },
+    { caller: "style-inference", feature: "styleInference", provider },
   );
 
   const textBlock = response.content.find((block) => block.type === "text");

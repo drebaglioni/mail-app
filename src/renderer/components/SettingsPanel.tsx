@@ -133,7 +133,6 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
   // Agent authentication state
   const [aiProvider, setAiProvider] = useState<AiProvider>("codex");
   const [codexModel, setCodexModel] = useState("gpt-5.5");
-  const [enableAnthropicFallback, setEnableAnthropicFallback] = useState(true);
   const [codexCliAvailable, setCodexCliAvailable] = useState(false);
   const [codexAuthStatus, setCodexAuthStatus] = useState<
     "checking" | "authenticated" | "not_authenticated"
@@ -144,6 +143,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
   const [isSavingAiConfig, setIsSavingAiConfig] = useState(false);
   const [aiConfigSaved, setAiConfigSaved] = useState(false);
   const [anthropicApiKey, setAnthropicApiKey] = useState("");
+  const canSearchWithoutExa = aiProvider === "codex" || !!anthropicApiKey;
   const [isSavingApiKey, setIsSavingApiKey] = useState(false);
   const [apiKeySaved, setApiKeySaved] = useState(false);
   const [claudeCliAvailable, setClaudeCliAvailable] = useState(false);
@@ -269,7 +269,6 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
       setAllowPrereleaseUpdates(generalConfig.allowPrereleaseUpdates ?? false);
       setAiProvider(generalConfig.aiProvider ?? "codex");
       setCodexModel(generalConfig.codex?.model ?? "gpt-5.5");
-      setEnableAnthropicFallback(generalConfig.enableAnthropicFallback ?? true);
       setAnthropicApiKey(generalConfig.anthropicApiKey ?? "");
       const browser = generalConfig.agentBrowser;
       if (browser) {
@@ -460,7 +459,6 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
         codex: {
           model: codexModel || undefined,
         },
-        enableAnthropicFallback,
         featureProviders,
         // Only send featureModels here — apiKey and defaultModel are owned by
         // the ExtensionsTab. Spreading the cached ollamaCloud here can carry
@@ -675,6 +673,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
     try {
       await window.api.settings.set({ anthropicApiKey: anthropicApiKey || undefined });
       queryClient.invalidateQueries({ queryKey: ["general-config"] });
+      queryClient.invalidateQueries({ queryKey: ["ai-problem"] });
       setApiKeySaved(true);
       setTimeout(() => setApiKeySaved(false), 3000);
     } finally {
@@ -705,9 +704,9 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
       await window.api.settings.set({
         aiProvider,
         codex: { model: codexModel || undefined },
-        enableAnthropicFallback,
       });
       queryClient.invalidateQueries({ queryKey: ["general-config"] });
+      queryClient.invalidateQueries({ queryKey: ["ai-problem"] });
       setAiConfigSaved(true);
       setTimeout(() => setAiConfigSaved(false), 3000);
     } finally {
@@ -1223,9 +1222,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                       }}
                       className="flex-1 px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-500 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                     >
-                      <option value="anthropic">
-                        Anthropic (Claude web_search — single call, no extra key)
-                      </option>
+                      <option value="anthropic">Your AI provider (no extra key)</option>
                       <option value="exa">Exa (search API + configurable parsing model)</option>
                     </select>
                   </div>
@@ -1247,13 +1244,13 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                       />
                     </div>
                   )}
-                  {senderLookupProvider === "exa" && !exaApiKey && anthropicApiKey && (
+                  {senderLookupProvider === "exa" && !exaApiKey && canSearchWithoutExa && (
                     <p className="text-xs text-amber-600 dark:text-amber-400">
-                      No Exa key configured — sender lookups will fall back to Anthropic web_search
-                      until you add one.
+                      No Exa key configured — sender lookups will use your AI provider until you add
+                      one.
                     </p>
                   )}
-                  {senderLookupProvider === "exa" && !exaApiKey && !anthropicApiKey && (
+                  {senderLookupProvider === "exa" && !exaApiKey && !canSearchWithoutExa && (
                     <p className="text-xs text-amber-600 dark:text-amber-400">
                       No Exa key configured. You also haven&apos;t set an Anthropic key, so there is
                       no fallback — sender lookup will be skipped until you add an Exa key above (or
@@ -1269,7 +1266,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                   <h3 className="font-semibold exo-text-primary">AI Models</h3>
                   <p className="text-sm exo-text-secondary mt-1">
                     {aiProvider === "codex"
-                      ? "These model tiers apply to Anthropic-powered features and fallback. Codex uses the model in Agent Settings -> Codex (OAuth)."
+                      ? "These only apply to the paid Claude API. ChatGPT uses the model in Agent Settings -> ChatGPT plan."
                       : "Choose which Claude model to use for each feature. Haiku is fastest and cheapest, Opus is most capable."}
                   </p>
                 </div>
@@ -2719,7 +2716,8 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
               <div className="mb-6">
                 <h5 className="text-sm font-medium exo-text-secondary mb-1">Default AI Provider</h5>
                 <p className="text-xs exo-text-muted mb-3">
-                  Codex is recommended. Anthropic remains available as a fallback path.
+                  ChatGPT runs on the plan you already pay for. If it isn&apos;t signed in, Exo
+                  tells you and never switches to a paid key.
                 </p>
                 <div className="grid grid-cols-2 gap-2 mb-3">
                   <button
@@ -2730,7 +2728,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                         : "bg-[var(--exo-bg-elevated)] exo-text-secondary exo-border-strong"
                     }`}
                   >
-                    Codex
+                    ChatGPT plan
                   </button>
                   <button
                     onClick={() => setAiProvider("anthropic")}
@@ -2740,24 +2738,16 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                         : "bg-[var(--exo-bg-elevated)] exo-text-secondary exo-border-strong"
                     }`}
                   >
-                    Anthropic
+                    Claude API (paid separately)
                   </button>
                 </div>
-                <label className="flex items-center gap-2 text-sm exo-text-secondary">
-                  <input
-                    type="checkbox"
-                    checked={enableAnthropicFallback}
-                    onChange={(e) => setEnableAnthropicFallback(e.target.checked)}
-                    className="rounded exo-border-strong"
-                  />
-                  Enable Anthropic fallback when Codex fails
-                </label>
               </div>
 
               <div className="mb-6 pt-4 border-t exo-border-subtle">
-                <h5 className="text-sm font-medium exo-text-secondary mb-1">Codex (OAuth)</h5>
+                <h5 className="text-sm font-medium exo-text-secondary mb-1">ChatGPT plan</h5>
                 <p className="text-xs exo-text-muted mb-3">
-                  Uses your Codex login from <code>codex login</code>.
+                  Install Codex, run <code>codex login</code>, and choose ChatGPT. Signing in with
+                  an API key won&apos;t work here, because that is billed separately.
                 </p>
 
                 <div className="flex items-center gap-3 mb-3">
@@ -2765,10 +2755,12 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                     <span className="text-sm exo-text-muted">Checking...</span>
                   )}
                   {codexAuthStatus === "authenticated" && (
-                    <span className="text-sm text-green-700 dark:text-green-400">Logged in</span>
+                    <span className="text-sm text-green-700 dark:text-green-400">
+                      Signed in with your plan
+                    </span>
                   )}
                   {codexAuthStatus === "not_authenticated" && (
-                    <span className="text-sm exo-text-muted">Not logged in</span>
+                    <span className="text-sm exo-text-muted">Not signed in with your plan</span>
                   )}
                   {!codexCliAvailable && (
                     <span className="text-xs text-amber-700 dark:text-amber-400">
@@ -2801,33 +2793,34 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                 )}
               </div>
 
-              {/* Anthropic API Key */}
-              <div className="mb-6">
-                <h5 className="text-sm font-medium exo-text-secondary mb-1">Anthropic API Key</h5>
-                <p className="text-xs exo-text-muted mb-3">
-                  Required for email analysis, draft generation, and sender lookup.
-                </p>
-                <div className="flex gap-2">
-                  <input
-                    type="password"
-                    value={anthropicApiKey}
-                    onChange={(e) => setAnthropicApiKey(e.target.value)}
-                    placeholder="sk-ant-..."
-                    className="flex-1 px-3 py-2 border exo-border-strong rounded-lg text-sm bg-[var(--exo-bg-elevated)] exo-text-primary placeholder-[var(--exo-text-muted)]"
-                  />
-                  <button
-                    onClick={handleSaveApiKey}
-                    disabled={isSavingApiKey}
-                    className={`px-4 py-2 text-white text-sm font-medium rounded-lg disabled:opacity-50 transition-colors ${
-                      apiKeySaved
-                        ? "bg-green-600 dark:bg-green-500"
-                        : "bg-[var(--exo-accent)] hover:bg-[var(--exo-accent-strong)]"
-                    }`}
-                  >
-                    {isSavingApiKey ? "Saving..." : apiKeySaved ? "Saved" : "Save"}
-                  </button>
+              {aiProvider === "anthropic" && (
+                <div className="mb-6">
+                  <h5 className="text-sm font-medium exo-text-secondary mb-1">Anthropic API Key</h5>
+                  <p className="text-xs exo-text-muted mb-3">
+                    Billed separately from any Claude subscription.
+                  </p>
+                  <div className="flex gap-2">
+                    <input
+                      type="password"
+                      value={anthropicApiKey}
+                      onChange={(e) => setAnthropicApiKey(e.target.value)}
+                      placeholder="sk-ant-..."
+                      className="flex-1 px-3 py-2 border exo-border-strong rounded-lg text-sm bg-[var(--exo-bg-elevated)] exo-text-primary placeholder-[var(--exo-text-muted)]"
+                    />
+                    <button
+                      onClick={handleSaveApiKey}
+                      disabled={isSavingApiKey}
+                      className={`px-4 py-2 text-white text-sm font-medium rounded-lg disabled:opacity-50 transition-colors ${
+                        apiKeySaved
+                          ? "bg-green-600 dark:bg-green-500"
+                          : "bg-[var(--exo-accent)] hover:bg-[var(--exo-accent-strong)]"
+                      }`}
+                    >
+                      {isSavingApiKey ? "Saving..." : apiKeySaved ? "Saved" : "Save"}
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="mb-6">
                 <button

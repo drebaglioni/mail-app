@@ -1,4 +1,4 @@
-import { createMessage } from "../../../main/services/llm-service";
+import { createMessage } from "../../../main/services/llm-router";
 import type {
   ExtensionContext,
   EnrichmentProvider,
@@ -7,19 +7,18 @@ import type {
 import type { DashboardEmail, LlmProvider, SenderLookupProvider } from "../../../shared/types";
 
 export interface WebSearchProviderDeps {
-  /** Model id to use when sender lookup runs via Anthropic's bundled web_search tool. */
+  /** Model id to use when sender lookup runs via the AI provider's own web search. */
   getModelId: () => string;
   /**
    * Which search backend to use, plus the Exa API key if relevant, plus
-   * whether an Anthropic API key is configured at all. The Anthropic flag
-   * lets us decide whether falling back to the bundled web_search path is a
-   * real option or would just AuthError (which the outer try/catch would
-   * swallow, leaving the user with a silently broken lookup).
+   * whether the AI provider can search the web itself. Without that, falling
+   * back from Exa would just AuthError, which the outer try/catch would
+   * swallow, leaving the user with a silently broken lookup.
    */
   getSearchConfig: () => {
     provider: SenderLookupProvider;
     exaApiKey: string;
-    anthropicConfigured: boolean;
+    builtInSearchAvailable: boolean;
   };
   /**
    * Provider+model for the LLM that parses Exa search results. Allows the
@@ -200,10 +199,12 @@ function validateProfileData(
 }
 
 /**
- * Lookup a sender profile via Claude's bundled web_search tool. Single LLM
- * call that searches and extracts at once. Returns the parsed JSON text.
+ * Lookup a sender profile via the AI provider's own web search. Codex ignores
+ * the tool below and uses its own, which is on by default and searches OpenAI's
+ * cached copy of the web. Single LLM call that searches and extracts at once.
+ * Returns the parsed JSON text.
  */
-async function lookupViaAnthropic(
+async function lookupViaBuiltInSearch(
   senderName: string,
   realSenderEmail: string,
   searchQuery: string,
@@ -472,22 +473,18 @@ export function createWebSearchProvider(
         const searchConfig = deps.getSearchConfig();
 
         // Resolve the backend. Exa is gated on an API key being present —
-        // without one we'd fail at request time. The Anthropic fallback is
-        // only viable when an Anthropic key is configured; on the
-        // Ollama+Exa-only onboarding path there isn't one, and silently
-        // calling the Anthropic SDK would AuthError → get swallowed by the
-        // outer try/catch → leave the user with a broken sender panel and
-        // no signal. Skip the fallback in that case and log clearly.
+        // without one we'd fail at request time. Only fall back if the AI
+        // provider can search instead; otherwise skip and log clearly.
         let useExa = searchConfig.provider === "exa";
         if (useExa && !searchConfig.exaApiKey) {
-          if (searchConfig.anthropicConfigured) {
+          if (searchConfig.builtInSearchAvailable) {
             context.logger.warn(
-              "senderLookupProvider=exa but exaApiKey is empty; falling back to Anthropic web_search",
+              "senderLookupProvider=exa but exaApiKey is empty; falling back to the AI provider's own web search",
             );
             useExa = false;
           } else {
             context.logger.warn(
-              "senderLookupProvider=exa but exaApiKey is empty AND no Anthropic key is configured; skipping enrichment",
+              "senderLookupProvider=exa but exaApiKey is empty AND the AI provider has no key; skipping enrichment",
             );
             return null;
           }
@@ -502,7 +499,12 @@ export function createWebSearchProvider(
               deps.getParsingModelConfig(),
               context,
             )
-          : await lookupViaAnthropic(senderName, realSenderEmail, searchQuery, deps.getModelId());
+          : await lookupViaBuiltInSearch(
+              senderName,
+              realSenderEmail,
+              searchQuery,
+              deps.getModelId(),
+            );
 
         // Parse the JSON response - handle various formats the LLM might return
         const profileData = parseProfileResponse(jsonText, senderName, context);

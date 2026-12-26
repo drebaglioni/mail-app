@@ -10,7 +10,12 @@ import type {
   WorkerMessage,
 } from "./types";
 import { getEmailSyncService } from "../ipc/sync.ipc";
-import { getConfig, getFeatureModelConfig, getModelIdForFeature } from "../ipc/settings.ipc";
+import {
+  getConfig,
+  getFeatureModelConfig,
+  getModelIdForFeature,
+  getPaidAnthropicKey,
+} from "../ipc/settings.ipc";
 import { resolveAgentOllamaConfig } from "../../shared/types";
 import * as db from "../db";
 import { buildStyleContext } from "../services/style-profiler";
@@ -254,10 +259,7 @@ export class AgentCoordinator {
 
     // Auto-init the worker with framework config so it's ready for commands.
     // Config is enriched asynchronously by private provider modules before being sent.
-    // Read API key from app config first, fall back to env var; use undefined (not "")
-    // when neither exists so the SDK falls through to Claude Code's stored OAuth.
     const appConfig = getConfig();
-    const apiKey = appConfig.anthropicApiKey || process.env.ANTHROPIC_API_KEY || undefined;
     const browser = appConfig.agentBrowser;
     // Use provider-aware resolver so the model name matches the destination URL.
     // getModelIdForFeature() always returns an Anthropic-tier ID, which 404s when
@@ -275,7 +277,7 @@ export class AgentCoordinator {
       // the worker (pointed at Anthropic) would 400 with invalid_model.
       model: ollamaConfig?.model ?? getModelIdForFeature("agentDrafter"),
       aiProvider: appConfig.aiProvider ?? "codex",
-      anthropicApiKey: apiKey,
+      anthropicApiKey: getPaidAnthropicKey(appConfig),
       codex: {
         model: appConfig.codex?.model || "gpt-5.5",
         cliPath: appConfig.codex?.cliPath,
@@ -329,8 +331,7 @@ export class AgentCoordinator {
                 getFeatureModelConfig("agentDrafter").model ??
                 getModelIdForFeature("agentDrafter"),
               aiProvider: respawnConfig.aiProvider ?? "codex",
-              anthropicApiKey:
-                respawnConfig.anthropicApiKey || process.env.ANTHROPIC_API_KEY || undefined,
+              anthropicApiKey: getPaidAnthropicKey(respawnConfig),
               codex: {
                 model: respawnConfig.codex?.model || "gpt-5.5",
                 cliPath: respawnConfig.codex?.cliPath,
@@ -583,7 +584,7 @@ export class AgentCoordinator {
       // the worker (pointed at Anthropic) would 400 with invalid_model.
       model: ollamaConfig?.model ?? getModelIdForFeature("agentDrafter"),
       aiProvider: appConfig.aiProvider ?? "codex",
-      anthropicApiKey: appConfig.anthropicApiKey || process.env.ANTHROPIC_API_KEY || undefined,
+      anthropicApiKey: getPaidAnthropicKey(appConfig),
       codex: {
         model: appConfig.codex?.model || "gpt-5.5",
         cliPath: appConfig.codex?.cliPath,

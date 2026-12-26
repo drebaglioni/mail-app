@@ -2,7 +2,7 @@ import { ipcMain } from "electron";
 import { GmailClient } from "../services/gmail-client";
 import { saveEmail, getEmailIds, getInboxEmails, getEmail, saveAccount, getAccounts } from "../db";
 import { getConfig } from "./settings.ipc";
-import { getCodexAuthStatus } from "../services/codex-service";
+import { getCodexAuthStatus, getCodexLoginProblem } from "../services/codex-service";
 import type { IpcResponse, DashboardEmail } from "../../shared/types";
 import { DEMO_INBOX_EMAILS, DEMO_EXPECTED_ANALYSIS } from "../demo/fake-inbox";
 import { createLogger } from "../services/logger";
@@ -60,7 +60,7 @@ export function registerGmailIpc(): void {
         hasTokens: boolean;
         hasAnthropicKey: boolean;
         hasCodexAuth: boolean;
-        hasAiAuth: boolean;
+        aiProblem: string | null;
         hasLlmProvider: boolean;
       }>
     > => {
@@ -73,7 +73,7 @@ export function registerGmailIpc(): void {
             hasTokens: true,
             hasAnthropicKey: true,
             hasCodexAuth: true,
-            hasAiAuth: true,
+            aiProblem: null,
             hasLlmProvider: true,
           },
         };
@@ -86,7 +86,7 @@ export function registerGmailIpc(): void {
         const hasOllamaCloudKey = !!config.ollamaCloud?.apiKey;
         const codexAuth = await getCodexAuthStatus(config.codex?.cliPath || "codex");
         const hasCodexAuth = codexAuth.cliAvailable && codexAuth.authenticated;
-        const hasAiAuth = hasCodexAuth || hasAnthropicKey;
+        const missingKeyProblem = hasAnthropicKey ? null : "No Claude API key is saved.";
         return {
           success: true,
           data: {
@@ -94,7 +94,10 @@ export function registerGmailIpc(): void {
             hasTokens: client.hasTokens(),
             hasAnthropicKey,
             hasCodexAuth,
-            hasAiAuth,
+            aiProblem:
+              config.aiProvider === "anthropic"
+                ? missingKeyProblem
+                : getCodexLoginProblem(codexAuth),
             hasLlmProvider: hasAnthropicKey || hasOllamaCloudKey || hasCodexAuth,
           },
         };

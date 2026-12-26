@@ -1448,6 +1448,18 @@ export default function App() {
   const hasActiveProgressiveSync = Object.values(syncProgress).some(
     (p) => p !== null && p.fetched < p.total,
   );
+  // Background AI work only logs its failures, so a missing sign-in would look
+  // like Exo quietly doing nothing. The user fixes it in a terminal, so poll
+  // faster while it's broken to clear the banner soon after.
+  const { data: aiProblem } = useQuery({
+    queryKey: ["ai-problem"],
+    queryFn: async () => {
+      const result: IpcResponse<{ aiProblem: string | null }> = await window.api.gmail.checkAuth();
+      return result.success ? result.data.aiProblem : null;
+    },
+    refetchInterval: (query) => (query.state.data ? 10_000 : 5 * 60_000),
+  });
+
   const { refetch: fetchEmails, isFetching } = useQuery({
     queryKey: ["emails", currentAccountId],
     queryFn: async () => {
@@ -2102,6 +2114,22 @@ export default function App() {
           )}
         </div>
       ))}
+      {aiProblem && (
+        <div
+          role="status"
+          className="flex items-center justify-between px-4 py-2 bg-amber-50 dark:bg-amber-900/30 border-b border-amber-200 dark:border-amber-800 text-sm"
+        >
+          <span className="text-amber-800 dark:text-amber-300">
+            <strong>AI features are off.</strong> {aiProblem}
+          </span>
+          <button
+            onClick={() => setShowSettings(true, "agents")}
+            className="px-3 py-1 text-sm font-medium text-amber-800 dark:text-amber-200 bg-amber-200 dark:bg-amber-800 hover:bg-amber-300 dark:hover:bg-amber-700 rounded transition-colors"
+          >
+            Open AI settings
+          </button>
+        </div>
+      )}
       {[...extensionAuthRequired.entries()].map(([extId, { displayName, message }]) => (
         <div
           key={`ext-auth-${extId}`}

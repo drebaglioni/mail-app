@@ -346,7 +346,8 @@ export function registerExtensionsIpc(): void {
         // Trigger config update to worker so provider picks up new settings
         const { agentCoordinator } = await import("../agents/agent-coordinator");
         const { populatePrivateProviderConfig } = await import("../agents/private-providers-main");
-        const { getConfig, getModelIdForFeature } = await import("./settings.ipc");
+        const { getConfig, getModelIdForFeature, getPaidAnthropicKey } =
+          await import("./settings.ipc");
         const { resolveAgentOllamaConfig } = await import("../../shared/types");
         const appConfig = getConfig();
         // Match the worker's actual destination — when resolveAgentOllamaConfig
@@ -359,7 +360,7 @@ export function registerExtensionsIpc(): void {
         const baseConfig = {
           model: ollamaConfig?.model ?? getModelIdForFeature("agentDrafter"),
           aiProvider: appConfig.aiProvider ?? "codex",
-          anthropicApiKey: appConfig.anthropicApiKey || process.env.ANTHROPIC_API_KEY || undefined,
+          anthropicApiKey: getPaidAnthropicKey(appConfig),
           codex: {
             model: appConfig.codex?.model || "gpt-5.5",
             cliPath: appConfig.codex?.cliPath,

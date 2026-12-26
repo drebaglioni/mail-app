@@ -451,7 +451,6 @@ export const ConfigSchema = z.object({
   modelConfig: ModelConfigSchema.optional(),
   dryRun: z.boolean().default(false),
   aiProvider: AiProviderSchema.default("codex"),
-  enableAnthropicFallback: z.boolean().default(true),
   codex: CodexConfigSchema.optional(),
   anthropicApiKey: z.string().optional(),
   analysisPrompt: z.string().default(DEFAULT_ANALYSIS_PROMPT),
