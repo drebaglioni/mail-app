@@ -22,6 +22,7 @@ function installCodex(status: string, exitCode: number): void {
     path,
     `#!/bin/sh
 if [ "$1" = login ]; then echo "${status}" >&2; exit ${exitCode}; fi
+if [ "$1" = --version ]; then echo "codex-cli 0.180.0"; exit; fi
 cat > /dev/null
 echo "\${CODEX_API_KEY-unset} \${OPENAI_API_KEY-unset}" > "${join(dir, "ran")}"
 echo '{"type":"item.completed","item":{"type":"agent_message","text":"from the plan"}}'
