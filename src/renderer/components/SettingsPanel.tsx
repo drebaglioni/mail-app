@@ -11,7 +11,6 @@ import {
   MODEL_TIERS,
   MODEL_TIER_LABELS,
   type EAConfig,
-  type Config,
   type InboxDensity,
   type InboxDesign,
   type Signature,
@@ -28,6 +27,17 @@ import {
   type BlockedSender,
 } from "../../shared/types";
 import { useAppStore, type Account, type SettingsTab } from "../store";
+import { OnOff, Setting, useSettings } from "../inbox/Setting";
+import {
+  AccountSettings,
+  ActivitySettings,
+  AiSettings,
+  AssistantSettings,
+  GeneralSettings,
+  InstructionSettings,
+  StyleSettings,
+  UsageSettings,
+} from "../inbox/SettingsPages";
 import { reconfigurePostHog, trackEvent } from "../services/posthog";
 import { SplitConfigEditor } from "./SplitConfigEditor";
 import { SnippetsEditor } from "./SnippetsEditor";
@@ -57,9 +67,76 @@ const SECTIONS: ReadonlyArray<{ id: SettingsTab; name: string }> = [
   { id: "analytics", name: "Analytics" },
 ];
 
+/** The new look's order and names, each with a few words on what is in there. */
+const NEW_LOOK_SECTIONS: ReadonlyArray<
+  ReadonlyArray<{ id: SettingsTab; name: string; about: string }>
+> = [
+  [
+    { id: "general", name: "General", about: "Theme, shortcuts, sending" },
+    { id: "accounts", name: "Accounts", about: "Gmail" },
+    { id: "splits", name: "Tabs", about: "Receipts, travel and your own" },
+    { id: "blocked", name: "Blocked", about: "Senders" },
+    { id: "calendar", name: "Calendar", about: "Which calendars to use" },
+  ],
+  [
+    { id: "agents", name: "AI", about: "ChatGPT plan" },
+    { id: "style", name: "Writing style", about: "How drafts sound" },
+    { id: "prompts", name: "Instructions", about: "What the AI is told" },
+    { id: "memories", name: "Memories", about: "What the AI has learned" },
+    { id: "queue", name: "Activity", about: "What the AI is working on" },
+  ],
+  [
+    { id: "signatures", name: "Signatures", about: "Under your emails" },
+    { id: "snippets", name: "Snippets", about: "Text you reuse" },
+    { id: "assistant", name: "Assistant", about: "Someone who schedules for you" },
+  ],
+  [
+    { id: "extensions", name: "Extensions", about: "Add-ons" },
+    { id: "analytics", name: "Usage", about: "AI use, data sharing" },
+  ],
+];
+
+type UpdateStatus =
+  | { state: "idle" }
+  | { state: "checking" }
+  | { state: "available"; version: string }
+  | { state: "downloading"; progress: number }
+  | { state: "downloaded"; version: string }
+  | { state: "error"; message: string };
+
+function describeUpdate(update: UpdateStatus | null): string {
+  switch (update?.state) {
+    case undefined:
+      return "";
+    case "idle":
+      return "Up to date";
+    case "checking":
+      return "Checking";
+    case "available":
+      return `${update.version} is available`;
+    case "downloading":
+      return `Downloading, ${update.progress}%`;
+    case "downloaded":
+      return `${update.version} installs when you restart`;
+    case "error":
+      return update.message;
+  }
+}
+
+/** Recording the window goes with sharing usage: both on or both off. */
+function shareUsage(enabled: boolean) {
+  reconfigurePostHog({
+    enabled,
+    sessionReplay: enabled,
+    apiKey: import.meta.env.VITE_POSTHOG_API_KEY,
+    host: import.meta.env.VITE_POSTHOG_HOST || "https://us.i.posthog.com",
+  });
+}
+
 export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab ?? "general");
+  const [showsAdvanced, setShowsAdvanced] = useState(false);
 
   // Account management state
   const {
@@ -131,15 +208,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
 
   // Updates state
   const [appVersion, setAppVersion] = useState("");
-  const [updateStatus, setUpdateStatus] = useState<
-    | { state: "idle" }
-    | { state: "checking" }
-    | { state: "available"; version: string }
-    | { state: "downloading"; progress: number }
-    | { state: "downloaded"; version: string }
-    | { state: "error"; message: string }
-    | null
-  >(null);
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
   const [githubToken, setGithubToken] = useState("");
   const [allowPrereleaseUpdates, setAllowPrereleaseUpdates] = useState(false);
 
@@ -234,17 +303,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
     },
   });
 
-  // Fetch general config
-  const { data: generalConfig } = useQuery({
-    queryKey: ["general-config"],
-    queryFn: async () => {
-      const result = await window.api.settings.get();
-      if (result.success) {
-        return result.data as Config;
-      }
-      throw new Error(result.error);
-    },
-  });
+  const { settings: generalConfig } = useSettings();
 
   useEffect(() => {
     if (prompts) {
@@ -847,19 +906,43 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
     }
   };
 
+  const handleRedoDrafts = async () => {
+    setIsRerunningAll(true);
+    setRerunResult(null);
+    try {
+      const result = (await window.api.drafts.rerunAllAgents()) as {
+        success: boolean;
+        data?: { clearedCount: number };
+        error?: string;
+      };
+      if (result.success) {
+        // Clear pending drafts from the store in a single atomic update
+        // (not via buffered prompts:changed which races with agent:draft-saved)
+        useAppStore.setState((state) => ({
+          emails: state.emails.map((e) =>
+            e.draft?.status === "pending" ? { ...e, draft: undefined } : e,
+          ),
+        }));
+        setRerunResult(`Cleared ${result.data?.clearedCount ?? 0} drafts. Regeneration started.`);
+      } else {
+        setRerunResult(`Error: ${result.error}`);
+      }
+    } catch (err) {
+      setRerunResult(`Error: ${err instanceof Error ? err.message : "Unknown error"}`);
+    } finally {
+      setIsRerunningAll(false);
+    }
+  };
+
   const isNewLook = inboxDesign === "new";
   const sections = SECTIONS.map(({ id, name }) => (
     <button
       key={id}
       onClick={() => setActiveTab(id)}
       data-active={activeTab === id ? "true" : undefined}
-      className={
-        isNewLook
-          ? "exo-settings-section"
-          : "exo-signal-tab px-4 py-2 text-sm font-medium capitalize transition-colors focus:outline-none"
-      }
+      className="exo-signal-tab px-4 py-2 text-sm font-medium capitalize transition-colors focus:outline-none"
     >
-      {id === "splits" && isNewLook ? "Tabs" : name}
+      {name}
       {id === "queue" && prefetchProgress.status === "running" && (
         <span className="ml-2 inline-flex items-center justify-center w-5 h-5 text-xs font-bold text-white bg-[var(--exo-accent)] rounded-full">
           {prefetchProgress.queueLength}
@@ -875,19 +958,38 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
     >
       {isNewLook ? (
         <>
-          <header className="inbox-bar titlebar-drag">
-            <div className="inbox-tools titlebar-no-drag">
-              <button onClick={onClose} aria-label="Close settings">
-                Done <kbd>Esc</kbd>
+          <nav className="inbox-list" aria-label="Settings">
+            <div className="inbox-tabs titlebar-drag">
+              <b>Settings</b>
+            </div>
+            <div className="inbox-choices">
+              {NEW_LOOK_SECTIONS.map((group) => (
+                <section key={group[0].id}>
+                  {group.map(({ id, name, about }) => (
+                    <button
+                      key={id}
+                      className="inbox-row"
+                      data-quiet="true"
+                      aria-current={activeTab === id}
+                      onClick={() => setActiveTab(id)}
+                    >
+                      <b>{name}</b>
+                      <span>{about}</span>
+                      {id === "queue" && prefetchProgress.status === "running" && (
+                        <time>{prefetchProgress.queueLength}</time>
+                      )}
+                    </button>
+                  ))}
+                </section>
+              ))}
+            </div>
+            <footer className="inbox-foot">
+              <button onClick={onClose} aria-label="Close settings" title="Close (Esc)">
+                Close
               </button>
-            </div>
-          </header>
-          <nav className="inbox-list">
-            <div className="inbox-say">
-              <h1>Settings</h1>
-            </div>
-            <div className="inbox-scroll">{sections}</div>
+            </footer>
           </nav>
+          <h1>{NEW_LOOK_SECTIONS.flat().find(({ id }) => id === activeTab)?.name}</h1>
         </>
       ) : (
         <>
@@ -924,7 +1026,42 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
 
       {/* Content */}
       <div className="exo-settings-body flex-1 overflow-y-auto p-8 exo-app-bg">
-        {activeTab === "general" && (
+        {activeTab === "general" && isNewLook && (
+          <GeneralSettings
+            version={appVersion}
+            update={describeUpdate(updateStatus)}
+            onCheckForUpdates={handleCheckForUpdates}
+          />
+        )}
+        {activeTab === "accounts" && isNewLook && (
+          <AccountSettings
+            accounts={accounts}
+            adding={isAddingAccount ? addAccountPhase : null}
+            error={accountError}
+            onAdd={handleAddAccount}
+            onMakePrimary={handleSetPrimary}
+            onRemove={handleRemoveAccount}
+          />
+        )}
+        {activeTab === "agents" && isNewLook && (
+          <>
+            <AiSettings />
+            {!showsAdvanced && (
+              <Setting name="More" about="Web browsing, MCP servers and command line tools.">
+                <button onClick={() => setShowsAdvanced(true)}>Show</button>
+              </Setting>
+            )}
+          </>
+        )}
+        {activeTab === "style" && isNewLook && <StyleSettings />}
+        {activeTab === "prompts" && isNewLook && (
+          <InstructionSettings onRedoDrafts={handleRedoDrafts} />
+        )}
+        {activeTab === "assistant" && isNewLook && <AssistantSettings />}
+        {activeTab === "queue" && isNewLook && <ActivitySettings />}
+        {activeTab === "analytics" && isNewLook && <UsageSettings onShare={shareUsage} />}
+
+        {activeTab === "general" && !isNewLook && (
           <div className="max-w-4xl space-y-7">
             <div>
               <h2 className="text-xl font-semibold exo-text-primary mb-2">General settings</h2>
@@ -968,14 +1105,12 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                 <div className="mb-4">
                   <h3 className="font-semibold exo-text-primary exo-micro-label">Inbox look</h3>
                   <p className="text-sm exo-text-secondary mt-1">
-                    New puts the people who need you first, with the email beside the list. Classic
-                    is how Exo looked before. You can switch back any time.
+                    New lists the emails that need a reply first. Classic is how Exo looked before.
                   </p>
                 </div>
                 <div className="flex space-x-2">
                   <button
                     onClick={() => handleDesignChange("new")}
-                    data-active={inboxDesign === "new" ? "true" : undefined}
                     className="exo-signal-tab px-4 py-2 text-sm font-medium transition-colors focus:outline-none"
                   >
                     New
@@ -1091,6 +1226,8 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                     </p>
                   </div>
                   <button
+                    role="switch"
+                    aria-checked={sendAndArchive}
                     onClick={() => handleSendAndArchiveToggle(!sendAndArchive)}
                     aria-label="Toggle Send and Archive"
                     className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0 ${
@@ -1650,7 +1787,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
           </div>
         )}
 
-        {activeTab === "accounts" && (
+        {activeTab === "accounts" && !isNewLook && (
           <div className="max-w-3xl mx-auto space-y-6">
             <div>
               <h2 className="text-lg font-semibold exo-text-primary mb-2">Connected accounts</h2>
@@ -1781,7 +1918,9 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                 <p className="exo-text-muted">Loading calendars...</p>
               ) : calendars.length === 0 ? (
                 <div className="exo-elevated p-6 rounded-lg border exo-border-subtle text-center exo-text-muted">
-                  No calendars found. Calendar sync may not have completed yet.
+                  {isNewLook
+                    ? "None yet"
+                    : "No calendars found. Calendar sync may not have completed yet."}
                 </div>
               ) : (
                 (() => {
@@ -1814,6 +1953,9 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                               </span>
                             </div>
                             <button
+                              role="switch"
+                              aria-checked={cal.visible}
+                              aria-label={cal.calendarName ?? cal.calendarId}
                               onClick={() =>
                                 handleCalendarVisibility(
                                   cal.accountId,
@@ -1866,7 +2008,15 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
               </p>
 
               {/* Exo branding toggle */}
-              <div className="exo-settings-card p-4 mb-6">
+              {isNewLook && (
+                <OnOff
+                  name="“Sent by Exo”"
+                  about="A line under your signature."
+                  value={showExoBranding}
+                  onChange={handleToggleExoBranding}
+                />
+              )}
+              <div className="exo-settings-card p-4 mb-6" data-intro>
                 <label className="flex items-center space-x-3 cursor-pointer">
                   <input
                     type="checkbox"
@@ -1898,7 +2048,9 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                   <div className="exo-settings-card divide-y divide-[var(--exo-border-subtle)] mb-6">
                     {signatures.length === 0 ? (
                       <div className="p-6 text-center exo-text-muted">
-                        No signatures yet. Click "Add signature" to create one.
+                        {isNewLook
+                          ? "None yet"
+                          : 'No signatures yet. Click "Add signature" to create one.'}
                       </div>
                     ) : (
                       signatures.map((sig) => (
@@ -1969,7 +2121,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                 <div className="exo-settings-card p-6 space-y-4">
                   <div>
                     <label className="block text-sm font-medium exo-text-secondary mb-1">
-                      Signature name
+                      Name
                     </label>
                     <input
                       type="text"
@@ -1984,7 +2136,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
 
                   <div>
                     <label className="block text-sm font-medium exo-text-secondary mb-1">
-                      Signature content (HTML)
+                      Text
                     </label>
                     <textarea
                       value={editingSignature.bodyHtml}
@@ -1996,8 +2148,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                       className="w-full p-3 border border-[var(--exo-border-strong)] rounded-lg text-sm font-mono resize-none focus:ring-2 focus:ring-[var(--exo-focus-ring)] focus:border-transparent"
                     />
                     <p className="text-xs exo-text-muted mt-1">
-                      You can use HTML tags for formatting (e.g., &lt;b&gt;, &lt;i&gt;, &lt;a
-                      href="..."&gt;).
+                      HTML works here, such as &lt;b&gt; or &lt;a href="..."&gt;.
                     </p>
                   </div>
 
@@ -2047,6 +2198,8 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
 
                   <div className="flex items-center space-x-3">
                     <button
+                      role="switch"
+                      aria-checked={editingSignature.isDefault}
                       onClick={() =>
                         setEditingSignature({
                           ...editingSignature,
@@ -2065,9 +2218,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                         }`}
                       />
                     </button>
-                    <span className="text-sm font-medium exo-text-secondary">
-                      Set as default signature
-                    </span>
+                    <span className="text-sm font-medium exo-text-secondary">Use by default</span>
                   </div>
 
                   <div className="flex justify-end space-x-3 pt-2">
@@ -2082,7 +2233,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                       disabled={isSavingSignatures || !editingSignature.name.trim()}
                       className="px-6 py-2 bg-[var(--exo-accent)] text-white text-sm font-medium rounded-lg hover:bg-[var(--exo-accent-strong)] transition-colors disabled:opacity-50"
                     >
-                      {isSavingSignatures ? "Saving..." : "Save signature"}
+                      {isSavingSignatures ? "Saving" : "Save"}
                     </button>
                   </div>
                 </div>
@@ -2091,9 +2242,8 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
           </div>
         )}
 
-        {activeTab === "prompts" && (
+        {activeTab === "prompts" && !isNewLook && (
           <div className="max-w-3xl mx-auto space-y-6">
-            {isNewLook && <h2>Prompts</h2>}
             {isLoading ? (
               <p className="exo-text-muted">Loading settings...</p>
             ) : (
@@ -2150,37 +2300,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                   />
                   <div className="mt-3 flex items-center gap-3">
                     <button
-                      onClick={async () => {
-                        setIsRerunningAll(true);
-                        setRerunResult(null);
-                        try {
-                          const result = (await window.api.drafts.rerunAllAgents()) as {
-                            success: boolean;
-                            data?: { clearedCount: number };
-                            error?: string;
-                          };
-                          if (result.success) {
-                            // Clear pending drafts from the store in a single atomic update
-                            // (not via buffered prompts:changed which races with agent:draft-saved)
-                            useAppStore.setState((state) => ({
-                              emails: state.emails.map((e) =>
-                                e.draft?.status === "pending" ? { ...e, draft: undefined } : e,
-                              ),
-                            }));
-                            setRerunResult(
-                              `Cleared ${result.data?.clearedCount ?? 0} drafts. Regeneration started.`,
-                            );
-                          } else {
-                            setRerunResult(`Error: ${result.error}`);
-                          }
-                        } catch (err) {
-                          setRerunResult(
-                            `Error: ${err instanceof Error ? err.message : "Unknown error"}`,
-                          );
-                        } finally {
-                          setIsRerunningAll(false);
-                        }
-                      }}
+                      onClick={handleRedoDrafts}
                       disabled={isRerunningAll}
                       className="px-4 py-1.5 bg-orange-500 dark:bg-orange-600 text-white text-sm font-medium rounded-lg hover:bg-orange-600 dark:hover:bg-orange-700 transition-colors disabled:opacity-50"
                     >
@@ -2266,7 +2386,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
           </div>
         )}
 
-        {activeTab === "style" && (
+        {activeTab === "style" && !isNewLook && (
           <div className="max-w-3xl mx-auto space-y-6">
             <div>
               <h2 className="text-lg font-semibold exo-text-primary mb-2">Writing style</h2>
@@ -2341,7 +2461,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
           </div>
         )}
 
-        {activeTab === "assistant" && (
+        {activeTab === "assistant" && !isNewLook && (
           <div className="max-w-3xl mx-auto space-y-6">
             <div>
               <h2 className="text-lg font-semibold exo-text-primary mb-2">
@@ -2368,6 +2488,8 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
               {/* Enable toggle */}
               <div className="flex items-center space-x-3 mb-6">
                 <button
+                  role="switch"
+                  aria-checked={eaEnabled}
                   onClick={() => setEaEnabled(!eaEnabled)}
                   className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
                     eaEnabled ? "bg-[var(--exo-accent)]" : "bg-[var(--exo-border-subtle)]"
@@ -2448,7 +2570,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
           />
         )}
 
-        {activeTab === "queue" && (
+        {activeTab === "queue" && !isNewLook && (
           <div className="max-w-3xl mx-auto space-y-6">
             <div>
               <h2 className="text-lg font-semibold exo-text-primary mb-2">
@@ -2686,7 +2808,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
           </div>
         )}
 
-        {activeTab === "agents" && (
+        {activeTab === "agents" && !isNewLook && (
           <div className="max-w-3xl mx-auto space-y-6">
             <div>
               <h2 className="text-lg font-medium exo-text-primary mb-4">Agent settings</h2>
@@ -2697,9 +2819,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
 
             {/* Authentication */}
             <div className="exo-settings-card p-6">
-              {!isNewLook && (
-                <h4 className="text-base font-medium exo-text-primary mb-4">Authentication</h4>
-              )}
+              <h4 className="text-base font-medium exo-text-primary mb-4">Authentication</h4>
 
               <div className="mb-6">
                 <h5 className="text-sm font-medium exo-text-secondary mb-1">Default AI provider</h5>
@@ -2913,18 +3033,23 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                 </div>
               )}
             </div>
+          </div>
+        )}
 
+        {activeTab === "agents" && (!isNewLook || showsAdvanced) && (
+          <div className="max-w-3xl mx-auto mt-6 space-y-6">
             {/* Browser Automation */}
             <div className="exo-settings-card p-6">
               <div className="flex items-center justify-between mb-4">
                 <div>
                   <h4 className="text-base font-medium exo-text-primary">Browser automation</h4>
                   <p className="text-sm exo-text-muted mt-1">
-                    Allow agents to browse the web using Chrome DevTools Protocol. Requires Chrome
-                    to be running with remote debugging enabled.
+                    Lets the AI use your Chrome, once Chrome is started with remote debugging on.
                   </p>
                 </div>
                 <button
+                  role="switch"
+                  aria-checked={browserEnabled}
                   onClick={() => setBrowserEnabled(!browserEnabled)}
                   className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
                     browserEnabled ? "bg-purple-600" : "bg-[var(--exo-border-subtle)]"
@@ -3016,8 +3141,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
               <div className="mb-4">
                 <h4 className="text-base font-medium exo-text-primary">Custom MCP servers</h4>
                 <p className="text-sm exo-text-muted mt-1">
-                  Add MCP servers to give the agent access to custom tools. Paste the JSON config
-                  from your MCP server&apos;s docs.
+                  Gives the AI more tools. Paste the JSON from the server&apos;s instructions.
                 </p>
               </div>
 
@@ -3251,8 +3375,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
               <div className="mb-4">
                 <h4 className="text-base font-medium exo-text-primary">CLI tools</h4>
                 <p className="text-sm exo-text-muted mt-1">
-                  Allow the agent to run specific CLI commands. Each command becomes a dedicated
-                  tool the agent can call.
+                  Commands the AI may run on this computer.
                 </p>
               </div>
 
@@ -3362,8 +3485,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                   Additional tool directories
                 </h4>
                 <p className="text-sm exo-text-muted mt-1">
-                  Extra directories to add to the system PATH so agents can find CLI tools installed
-                  in non-standard locations.
+                  Where else to look for those commands.
                 </p>
               </div>
 
@@ -3442,7 +3564,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
             </div>
 
             {/* Agent Capabilities Info */}
-            <div className="exo-surface-soft p-4 rounded-lg text-sm exo-text-secondary">
+            <div className="exo-surface-soft p-4 rounded-lg text-sm exo-text-secondary" data-intro>
               <p className="font-medium mb-2">Available agent capabilities:</p>
               <ul className="list-disc list-inside space-y-1">
                 <li>
@@ -3474,7 +3596,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
 
         {activeTab === "extensions" && <ExtensionsTab />}
 
-        {activeTab === "analytics" && (
+        {activeTab === "analytics" && !isNewLook && (
           <div className="max-w-3xl mx-auto space-y-6">
             <div>
               <h2 className="text-lg font-medium exo-text-primary mb-4">Analytics</h2>
@@ -3877,8 +3999,9 @@ function BlockedSendersSection() {
         </ul>
       ) : (
         <p className="text-sm text-gray-500 dark:text-gray-400">
-          You haven&apos;t blocked anyone. To block someone, open an email from them and choose{" "}
-          {isNewLook ? "More, then Block" : "the block icon in its header"}.
+          {isNewLook
+            ? "Nobody. To block someone, open their email and choose More, then Block."
+            : "You haven’t blocked anyone. To block someone, open an email from them and choose the block icon in its header."}
         </p>
       )}
     </div>

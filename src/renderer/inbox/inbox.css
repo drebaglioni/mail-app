@@ -6,18 +6,13 @@
 .inbox {
   display: grid;
   flex: 1;
-  grid-template-columns: clamp(340px, 38vw, 520px) minmax(0, 1fr);
+  grid-template-columns: var(--list) minmax(0, 1fr);
   min-height: 0;
   background: var(--bg);
 }
-.inbox button {
-  cursor: default;
-}
-:is(.inbox, .inbox-box, .inbox-menu) button:disabled {
-  opacity: 0.4;
-}
 /* Words have no padding of their own for the ring to sit in */
-:is(.inbox-tabs, .inbox-foot, .inbox-messages, .inbox-dock, .inbox-label) button:focus-visible {
+:is(.inbox-tabs, .inbox-foot, .inbox-messages, .inbox-dock, .inbox-find, .inbox-label)
+  button:focus-visible {
   outline-offset: 4px;
 }
 
@@ -59,7 +54,7 @@
   overflow-x: auto;
   scrollbar-width: none;
 }
-.inbox-tabs :is(button, input) {
+.inbox-tabs :is(button, input, textarea) {
   -webkit-app-region: no-drag;
 }
 .inbox-tabs button {
@@ -69,13 +64,30 @@
 .inbox-tabs button > span {
   margin-left: 4px;
 }
+.inbox-tabs > b,
 .inbox-tabs :is(button:hover, [aria-current="true"] b) {
   color: var(--ink);
 }
-.inbox-tabs input {
+.inbox-tabs :is(input, textarea) {
   flex: 1;
   min-width: 0;
+  color: var(--ink);
   caret-color: var(--due);
+}
+/* A long question to the AI grows instead of scrolling sideways */
+.inbox-tabs textarea {
+  field-sizing: content;
+  max-height: 40vh;
+  resize: none;
+  scrollbar-width: none;
+}
+.inbox-tabs:has(> textarea) {
+  align-items: flex-start;
+  height: auto;
+  padding-block: 10px;
+}
+.inbox-cover .inbox-tabs > textarea {
+  padding: 4px 0;
 }
 
 .inbox-rows {
@@ -113,11 +125,11 @@
 .inbox-row[data-unread="true"] > b {
   font-weight: 600;
 }
-.inbox-row > time,
+.inbox-row > :is(time, kbd),
 .inbox-row[data-quiet="true"] > span {
   color: var(--soft);
 }
-.inbox-row:is(button):hover {
+.inbox-row:is(button):not([aria-current="true"]):hover {
   background: var(--hover);
 }
 .inbox-row[data-checked="true"] {
@@ -221,6 +233,9 @@
 :is(.inbox-foot, .inbox-dock) > i {
   flex: 1;
 }
+.inbox-foot [aria-pressed="false"] {
+  color: var(--soft);
+}
 .inbox-foot > .inbox-more:not(:last-child) {
   min-width: 0;
 }
@@ -238,10 +253,6 @@
  * needs, two long ones get half each, and the actions stay at the bottom.
  */
 .inbox-page {
-  --edge: 32px;
-  --label: 104px;
-  --indent: calc(var(--edge) + var(--label) + 16px);
-  --measure: 580px;
   position: relative;
   display: grid;
   grid-template:
@@ -253,14 +264,14 @@
   color: var(--ink);
 }
 /* The window can be moved by the top of the page, but not by the title's words */
-.inbox-page::before {
+:is(.inbox-page, .exo-settings)::before {
   content: "";
   position: absolute;
   inset: 0 0 auto;
   height: 48px;
   -webkit-app-region: drag;
 }
-.inbox-page > h1 {
+:is(.inbox-page, .exo-settings) > h1 {
   display: -webkit-box;
   grid-area: title;
   overflow: hidden;
@@ -503,10 +514,69 @@ article[data-designed="true"] > .inbox-label {
   font-weight: 500;
 }
 
+/* A file opens over the page of the email it came with */
+.inbox-file {
+  position: fixed;
+  z-index: 45;
+  inset: 0 0 0 var(--list);
+  display: flex;
+  flex-direction: column;
+}
+.inbox-file > :is(img, iframe) {
+  flex: 1;
+  min-height: 0;
+  margin: 12px 0 0;
+  border: 0;
+}
+.inbox-file > img {
+  margin-inline: var(--indent) var(--edge);
+  object-fit: contain;
+  object-position: left top;
+}
+
+/* Finding words takes the place of the actions */
+.inbox-find {
+  position: fixed;
+  z-index: 46;
+  inset: auto 0 0 var(--list);
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  height: 56px;
+  padding: 0 var(--edge) 0 var(--indent);
+  background: var(--bg);
+  white-space: nowrap;
+}
+.inbox-find > input {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  line-height: 23px;
+}
+.inbox-find > [role="status"] {
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+}
+/* Yellow already means something else here */
+[data-look="new"]::search-text {
+  background: var(--line);
+  color: inherit;
+}
+[data-look="new"]::search-text:current {
+  background: var(--ink);
+  color: var(--bg);
+}
+.inbox-find > input::search-text,
+.inbox-find > input::search-text:current {
+  background: none;
+  color: inherit;
+}
+
 /* ---- Fields ---- */
 
 /* A field is only its text. What it is for stands next to it. */
-:is(.inbox, .inbox-menu, .inbox-box) input {
+:is(.inbox, .inbox-cover, .inbox-find, .inbox-menu) :is(input, textarea),
+.inbox-find > input {
   padding: 0;
   border: 0;
   background: none;
@@ -526,7 +596,7 @@ article[data-designed="true"] > .inbox-label {
   padding: 0 0 8px;
   border: 0;
 }
-.exo-address-line > :first-child,
+.inbox-page .exo-address-line > :first-child,
 .inbox-more-fields {
   width: auto;
   color: var(--soft);
@@ -549,6 +619,56 @@ article[data-designed="true"] > .inbox-label {
   padding: 0;
   border: 0;
   background: none;
+}
+/* People read as names with commas. What can be done with one shows on hover. */
+.inbox-page .exo-address-line [data-testid="address-chip"] {
+  margin: 0;
+  padding: 0 16px 0 0;
+  border-radius: 0;
+}
+.inbox-page .exo-address-line [data-testid="address-chip"] > .select-none {
+  margin: 0;
+  font-size: 0;
+}
+.inbox-page .exo-address-line [data-testid="address-chip"] > .select-none::after {
+  content: ",";
+  font-size: 15px;
+}
+.inbox-page .exo-address-line [data-testid="address-chip"]:has(> .select-none) {
+  padding-right: 12px;
+}
+.inbox-page .exo-address-line > div:nth-child(2) {
+  anchor-name: --people;
+}
+.inbox-page .exo-address-line {
+  anchor-scope: --people;
+}
+/* Fixed, so that the part of the page that scrolls doesn't cut it off */
+.inbox-page .exo-suggestions {
+  position: fixed;
+  position-anchor: --people;
+  top: anchor(bottom);
+  left: anchor(left);
+  width: anchor-size(width);
+  max-width: 440px;
+  margin: 4px -14px;
+  padding: 6px 0;
+  border: 0;
+  background: var(--ink);
+  color: var(--bg);
+}
+.inbox-page .exo-suggestions > * {
+  padding: 6px 14px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.inbox-page .exo-suggestions > * > span {
+  color: inherit;
+}
+.inbox-page .exo-suggestions > :hover,
+.inbox-page .exo-suggestions > :not([class*="hover:"]) {
+  background: var(--bg);
+  color: var(--ink);
 }
 .inbox-fields {
   margin-bottom: 16px;
@@ -686,94 +806,37 @@ article[data-designed="true"] > .inbox-label {
   opacity: 0.6;
 }
 
-/* The same black as the list, wherever it opens */
-.inbox-overlay {
+/*
+ * Commands and the AI open over the list. The email they are about stays in
+ * view, and a click on it closes them.
+ */
+.inbox-cover {
   position: fixed;
   z-index: 50;
   inset: 0;
-  display: grid;
-  align-items: start;
-  justify-items: center;
-  padding: 96px 24px 24px;
-  background: rgb(0 0 0 / 0.2);
 }
-.dark .inbox-overlay {
-  background: rgb(0 0 0 / 0.5);
-}
-.inbox-box {
-  --bg: #000;
-  --ink: #fff;
-  --soft: #8c8c8c;
-  --line: #333;
-  --hover: #1c1c1c;
-  --danger: #ff6f61;
-  display: flex;
-  flex-direction: column;
-  width: min(560px, 100%);
-  max-height: 100%;
-  background: var(--bg);
-  color: var(--ink);
-}
-.inbox-picker {
-  max-height: min(520px, 100%);
-}
-input.inbox-box-title {
-  flex: none;
-  padding: 14px 20px;
-  font-size: 15px;
-  line-height: 23px;
-}
-.inbox-about {
-  padding: 0 20px 8px;
-  color: var(--soft);
+.inbox-cover > .inbox-list {
+  width: var(--list);
+  height: 100%;
 }
 .inbox-choices {
   flex: 1;
-  overflow-y: auto;
   min-height: 0;
-  padding-bottom: 8px;
+  overflow-y: auto;
+  padding: 8px 0;
   scrollbar-width: none;
 }
-.inbox-choices :is(h3, p) {
-  padding: 8px 20px 4px;
+.inbox-choices > section + section {
+  margin-top: 20px;
+}
+.inbox-choice > b {
   color: var(--soft);
-  font-weight: 400;
-}
-.inbox-choice {
-  display: flex;
-  justify-content: space-between;
-  gap: 24px;
-  width: 100%;
-  padding: 6px 20px;
-  cursor: default;
-  text-align: left;
-}
-.inbox-choice > kbd {
-  flex: none;
-  color: var(--soft);
-}
-.inbox-choice[aria-current="true"] {
-  background: #fff;
-  color: #000;
-}
-.inbox-choice[aria-current="true"] > kbd {
-  color: #737373;
-}
-.inbox-which {
-  display: flex;
-  flex: none;
-  gap: 24px;
-  padding: 12px 20px;
-  border-top: 1px solid var(--line);
-  color: var(--soft);
-}
-.inbox-which [aria-pressed="true"] {
-  color: var(--ink);
-  font-weight: 500;
 }
 .inbox-ai {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 0 20px 20px;
+  padding: 20px var(--side);
   font-size: 15px;
   line-height: 23px;
 }
@@ -796,39 +859,10 @@ input.inbox-box-title {
   color: var(--ink);
 }
 
-.inbox-preview {
-  width: min(960px, 100%);
-}
-.inbox-box-head {
-  display: flex;
-  flex: none;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 14px 20px;
-}
-.inbox-box-head > h2 {
-  overflow: hidden;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.inbox-preview > img {
-  min-height: 0;
-  object-fit: contain;
-}
-.inbox-preview > iframe {
-  height: 76vh;
-  border: 0;
-}
-
 /* ---- Narrow windows ---- */
 
 /* Labels move above their text, so that the text keeps a readable width */
 @media (max-width: 1060px) {
-  .inbox-page {
-    --edge: 24px;
-    --indent: var(--edge);
-  }
   .inbox-section {
     grid-template-columns: minmax(0, var(--measure));
     margin-bottom: 24px;
@@ -865,5 +899,74 @@ input.inbox-box-title {
   }
   .inbox-tabs > div {
     gap: 16px;
+  }
+}
+
+/* ---- Settings ---- */
+
+.inbox-setting {
+  display: grid;
+  grid-template-columns: var(--label) minmax(0, 1fr);
+  column-gap: 16px;
+  max-width: calc(var(--label) + 16px + var(--measure));
+  margin-bottom: 20px;
+  font-size: 15px;
+  line-height: 23px;
+}
+.inbox-setting > h2,
+.inbox-setting p {
+  color: var(--soft);
+  font-size: 13px;
+  line-height: 20px;
+}
+.inbox-setting > h2 {
+  padding-top: 2px;
+}
+.inbox-setting p {
+  margin-top: 2px;
+}
+.inbox-setting :is(input, textarea) {
+  display: block;
+  width: 100%;
+  padding: 0 0 6px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: inherit;
+  font: inherit;
+  resize: none;
+}
+.inbox-setting :is(input, textarea):focus {
+  border-color: var(--ink);
+  outline: 0;
+  box-shadow: none;
+}
+.inbox-setting textarea {
+  field-sizing: content;
+  max-height: 60vh;
+  margin-bottom: 10px;
+  padding-bottom: 12px;
+}
+.inbox-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 20px;
+}
+.inbox-options > button:not([aria-pressed]) {
+  font-size: 13px;
+}
+.inbox-options > i {
+  flex: 1;
+}
+.inbox-options > [aria-pressed="false"] {
+  color: var(--soft);
+}
+.inbox-options > [aria-pressed="false"]:hover {
+  color: var(--ink);
+}
+@media (max-width: 1060px) {
+  .inbox-setting {
+    display: block;
   }
 }

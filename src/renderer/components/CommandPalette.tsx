@@ -915,10 +915,8 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
   if (inboxDesign === "new") {
     return (
       <AskBox
-        label="Commands"
-        placeholder="Command"
+        label="Command"
         currentIndex={selectedIndex}
-        inputRef={inputRef}
         value={query}
         onChange={setQuery}
         onKeyDown={handleKeyDown}
@@ -926,13 +924,13 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
       >
         <div className="inbox-choices">
           {groupedActions.map(({ category, actions: catActions }) => (
-            <section key={category}>
-              <h3>{category}</h3>
-              {catActions.map((action) => {
+            <section key={category} aria-label={category}>
+              {catActions.map((action, indexInGroup) => {
                 const index = flatIndex++;
                 return (
                   <Choice
                     key={action.id}
+                    label={indexInGroup === 0 ? category : undefined}
                     isCurrent={index === selectedIndex}
                     shortcut={action.shortcut && asPrinted(action.shortcut)}
                     onClick={() => executeAction(action)}
@@ -944,7 +942,7 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
               })}
             </section>
           ))}
-          {groupedActions.length === 0 && <p>No results</p>}
+          {groupedActions.length === 0 && <p className="inbox-none">No results</p>}
         </div>
       </AskBox>
     );

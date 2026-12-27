@@ -162,7 +162,7 @@ export function FindBar() {
 
   if (isNewLook) {
     return (
-      <div className="inbox-acts inbox-find" role="search" data-testid="find-bar">
+      <div className="inbox-find" role="search" data-testid="find-bar">
         <input
           ref={inputRef}
           autoFocus

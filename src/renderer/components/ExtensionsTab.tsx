@@ -540,7 +540,7 @@ export function ExtensionsTab() {
           <div>
             <h4 className="text-base font-medium text-gray-900 dark:text-gray-100">Ollama Cloud</h4>
             <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-              Use Ollama Cloud models as an alternative AI provider for email analysis and drafting.
+              Sorts and drafts with Ollama Cloud models. Billed separately.
             </p>
           </div>
           <label className="relative inline-flex items-center cursor-pointer">
@@ -661,7 +661,7 @@ export function ExtensionsTab() {
           <div>
             <h4 className="text-base font-medium exo-text-primary">OpenClaw Agent</h4>
             <p className="text-sm exo-text-muted mt-1">
-              Connect a local or remote OpenClaw agent for richer context during email drafting.
+              Asks your OpenClaw agent for background before drafting.
             </p>
           </div>
           <label className="relative inline-flex items-center cursor-pointer">
@@ -780,9 +780,8 @@ export function ExtensionsTab() {
               OpenCode Agent (experimental)
             </h4>
             <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-              Multi-provider open-source agent harness. When enabled, select &quot;OpenCode&quot; in
-              the agent picker to run your task through it instead of Claude. Reuses your Ollama
-              Cloud or Anthropic credentials.
+              Lets you pick OpenCode when you ask the AI. It uses your Ollama Cloud or Anthropic
+              key.
             </p>
           </div>
           <label className="relative inline-flex items-center cursor-pointer">
@@ -846,7 +845,7 @@ export function ExtensionsTab() {
       </div>
 
       {/* Info box */}
-      <div className="exo-surface-soft p-4 rounded-lg text-sm exo-text-secondary">
+      <div className="exo-surface-soft p-4 rounded-lg text-sm exo-text-secondary" data-intro>
         <p className="font-medium mb-2">Installing extensions</p>
         <p>
           Extensions are distributed as{" "}

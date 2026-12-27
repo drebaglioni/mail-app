@@ -1,3 +1,4 @@
+import { OnOff } from "../inbox/Setting";
 import { useState, useEffect, useCallback } from "react";
 import { type IpcResponse } from "../../shared/types";
 import { reconfigurePostHog } from "../services/posthog";
@@ -15,6 +16,14 @@ interface ExtensionAuthInfo {
   needsAuth: boolean;
   authType: "extension" | "agent";
 }
+
+const STEP_NAMES: Record<Step, { name: string; about: string }> = {
+  loading: { name: "", about: "" },
+  credentials: { name: "Google", about: "Get your keys" },
+  oauth: { name: "Gmail", about: "Sign in" },
+  extensions: { name: "Services", about: "Connect what you use" },
+  analytics: { name: "Usage", about: "Help improve Exo" },
+};
 
 export function SetupWizard({ onComplete }: SetupWizardProps) {
   const isNewLook = useAppStore((s) => s.inboxDesign === "new");
@@ -214,12 +223,32 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
   const currentStepIndex = visibleSteps.indexOf(step);
 
   return (
-    <div className="exo-setup h-screen flex flex-col exo-app-bg">
-      {/* Titlebar */}
-      <div className="titlebar-drag h-12 exo-elevated border-b exo-border-subtle flex items-center px-4">
-        <div className="w-20" /> {/* Space for traffic lights */}
-        <h1 className="text-lg font-semibold exo-text-primary">Exo Setup</h1>
-      </div>
+    <div
+      className={`exo-setup h-screen flex flex-col exo-app-bg ${isNewLook ? "exo-settings" : ""}`}
+    >
+      {isNewLook ? (
+        <>
+          <nav className="inbox-list" aria-label="Setup">
+            <div className="inbox-tabs titlebar-drag">
+              <b>Setup</b>
+            </div>
+            <ol className="inbox-choices">
+              {visibleSteps.map((id) => (
+                <li key={id} className="inbox-row" data-quiet="true" aria-current={id === step}>
+                  <b>{STEP_NAMES[id].name}</b>
+                  <span>{STEP_NAMES[id].about}</span>
+                </li>
+              ))}
+            </ol>
+          </nav>
+          <h1>{STEP_NAMES[step].about}</h1>
+        </>
+      ) : (
+        <div className="titlebar-drag h-12 exo-elevated border-b exo-border-subtle flex items-center px-4">
+          <div className="w-20" /> {/* Space for traffic lights */}
+          <h1 className="text-lg font-semibold exo-text-primary">Exo Setup</h1>
+        </div>
+      )}
 
       {/* Content */}
       <div className="exo-settings-body flex-1 flex items-center justify-center p-8">
@@ -234,15 +263,15 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
             <>
               <h2 className="text-2xl font-bold exo-text-primary mb-4">Google Cloud credentials</h2>
               <p className="exo-text-secondary mb-6">
-                Exo needs Google OAuth credentials to access your Gmail account. You'll need to
-                create a Google Cloud project with the Gmail API enabled.
+                {isNewLook
+                  ? "Exo needs keys of its own to reach your Gmail. Google gives them out for free."
+                  : "Exo needs Google OAuth credentials to access your Gmail account. You'll need to create a Google Cloud project with the Gmail API enabled."}
               </p>
 
               <div className="bg-[var(--exo-accent-soft)] p-4 rounded-lg mb-6">
-                <h3 className="font-semibold text-[var(--exo-accent-strong)] mb-2">Setup steps:</h3>
                 <ol className="text-sm text-[var(--exo-accent-strong)] space-y-2 list-decimal list-inside">
                   <li>
-                    Go to the{" "}
+                    Open{" "}
                     <a
                       href="https://console.cloud.google.com/apis/credentials"
                       target="_blank"
@@ -252,15 +281,10 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
                       Google Cloud Console
                     </a>
                   </li>
-                  <li>Create a project (or select an existing one)</li>
-                  <li>
-                    Enable the <strong>Gmail API</strong> and <strong>Google Calendar API</strong>
-                  </li>
-                  <li>Go to Credentials → Create Credentials → OAuth client ID</li>
-                  <li>
-                    Choose <strong>Desktop app</strong> as the application type
-                  </li>
-                  <li>Copy the Client ID and Client Secret below</li>
+                  <li>Create a project</li>
+                  <li>Turn on the Gmail API and the Google Calendar API</li>
+                  <li>Under Credentials, create an OAuth client ID for a desktop app</li>
+                  <li>Paste its ID and secret here</li>
                 </ol>
               </div>
 
@@ -312,11 +336,12 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
             <>
               <h2 className="text-2xl font-bold exo-text-primary mb-4">Authorize Gmail access</h2>
               <p className="exo-text-secondary mb-6">
-                Click the button below to authorize Exo to read your emails and create drafts. A
-                browser window will open for you to sign in with Google.
+                {isNewLook
+                  ? "Your browser opens. Google asks you to let Exo read and send your mail, and see your calendar."
+                  : "Click the button below to authorize Exo to read your emails and create drafts. A browser window will open for you to sign in with Google."}
               </p>
 
-              <div className="bg-yellow-50 dark:bg-yellow-900/30 p-4 rounded-lg mb-6">
+              <div className="bg-yellow-50 dark:bg-yellow-900/30 p-4 rounded-lg mb-6" data-intro>
                 <p className="text-sm text-yellow-800 dark:text-yellow-300">
                   We&apos;ll request access to view and edit your emails and view your calendar
                   events.
@@ -334,7 +359,13 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
                 disabled={isLoading}
                 className="w-full py-3 bg-green-600 dark:bg-green-500 text-white font-medium rounded-lg hover:bg-green-700 dark:hover:bg-green-600 transition-colors disabled:opacity-50"
               >
-                {isLoading ? "Authorizing..." : "Authorize with Google"}
+                {isNewLook
+                  ? isLoading
+                    ? "Waiting for your browser"
+                    : "Sign in with Google"
+                  : isLoading
+                    ? "Authorizing..."
+                    : "Authorize with Google"}
               </button>
 
               {isLoading && (
@@ -352,8 +383,9 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
             <>
               <h2 className="text-2xl font-bold exo-text-primary mb-4">Connect services</h2>
               <p className="exo-text-secondary mb-6">
-                Some extensions need authentication to enrich your emails. You can connect them now
-                or later.
+                {isNewLook
+                  ? "You can also do this later, in Settings."
+                  : "Some extensions need authentication to enrich your emails. You can connect them now or later."}
               </p>
 
               <div className="space-y-3 mb-6">
@@ -416,33 +448,37 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
             <>
               <h2 className="text-2xl font-bold exo-text-primary mb-4">Help improve Exo</h2>
               <p className="exo-text-secondary mb-6">
-                We collect usage data and error reports to improve the app. No email content is ever
-                sent — only app interactions and crash diagnostics. Your email address is sent so we
-                can identify you in error reports. You can change this anytime in Settings.
+                {isNewLook
+                  ? "Sends Exo’s makers crash reports, recordings of the window with all text hidden, and your email address. Never your emails."
+                  : "We collect usage data and error reports to improve the app. No email content is ever sent — only app interactions and crash diagnostics. Your email address is sent so we can identify you in error reports. You can change this anytime in Settings."}
               </p>
 
-              <label className="flex items-center justify-between p-4 border exo-border-subtle rounded-lg cursor-pointer mb-6">
-                <div>
-                  <div className="font-medium exo-text-primary">Usage analytics</div>
-                  <div className="text-sm exo-text-muted">
-                    Crash reports, app usage data, and session recordings for debugging
+              {isNewLook ? (
+                <OnOff name="Share usage" value={analyticsEnabled} onChange={setAnalyticsEnabled} />
+              ) : (
+                <label className="flex items-center justify-between p-4 border exo-border-subtle rounded-lg cursor-pointer mb-6">
+                  <div>
+                    <div className="font-medium exo-text-primary">Usage analytics</div>
+                    <div className="text-sm exo-text-muted">
+                      Crash reports, app usage data, and session recordings for debugging
+                    </div>
                   </div>
-                </div>
-                <div
-                  role="switch"
-                  aria-checked={analyticsEnabled}
-                  onClick={() => setAnalyticsEnabled(!analyticsEnabled)}
-                  className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors ${
-                    analyticsEnabled ? "bg-[var(--exo-accent)]" : "bg-[var(--exo-border-subtle)]"
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-[var(--exo-bg-elevated)] transition-transform ${
-                      analyticsEnabled ? "translate-x-6" : "translate-x-1"
+                  <div
+                    role="switch"
+                    aria-checked={analyticsEnabled}
+                    onClick={() => setAnalyticsEnabled(!analyticsEnabled)}
+                    className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors ${
+                      analyticsEnabled ? "bg-[var(--exo-accent)]" : "bg-[var(--exo-border-subtle)]"
                     }`}
-                  />
-                </div>
-              </label>
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-[var(--exo-bg-elevated)] transition-transform ${
+                        analyticsEnabled ? "translate-x-6" : "translate-x-1"
+                      }`}
+                    />
+                  </div>
+                </label>
+              )}
 
               <button
                 onClick={async () => {
@@ -481,24 +517,18 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
           )}
 
           {/* Step indicator — only shows steps the user will actually visit */}
-          {step !== "loading" && visibleSteps.length > 0 && (
+          {!isNewLook && step !== "loading" && visibleSteps.length > 0 && (
             <div className="flex justify-center gap-2 mt-6">
-              {isNewLook ? (
-                <p>
-                  Step {currentStepIndex + 1} of {visibleSteps.length}
-                </p>
-              ) : (
-                visibleSteps.map((s, i) => (
-                  <div
-                    key={s}
-                    className={`w-2 h-2 rounded-full transition-colors ${
-                      i <= currentStepIndex
-                        ? "bg-[var(--exo-accent)]"
-                        : "bg-[var(--exo-border-subtle)]"
-                    }`}
-                  />
-                ))
-              )}
+              {visibleSteps.map((s, i) => (
+                <div
+                  key={s}
+                  className={`w-2 h-2 rounded-full transition-colors ${
+                    i <= currentStepIndex
+                      ? "bg-[var(--exo-accent)]"
+                      : "bg-[var(--exo-border-subtle)]"
+                  }`}
+                />
+              ))}
             </div>
           )}
         </div>

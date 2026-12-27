@@ -20,6 +20,7 @@ import { buildNameMap, splitAddressList } from "../utils/address-parsing";
 import { decodeHtmlEntities } from "../utils/decode-html-entities";
 import { openNextThread } from "./actions";
 import { askIn, threadNeedsYou } from "./inbox-model";
+import { showMark } from "./EmailText";
 import { deleteLocalDraft, keepLocalDraft } from "./local-drafts";
 import { Message, prepareMessage } from "./Message";
 import {
@@ -134,6 +135,7 @@ function Answer({
   request,
   accountId,
   accountEmail,
+  onWrite,
   children,
 }: {
   emails: DashboardEmail[];
@@ -143,6 +145,7 @@ function Answer({
   request: ComposeState;
   accountId: string;
   accountEmail: string;
+  onWrite: () => void;
   children: ReactNode;
 }) {
   const info = useReplyInfo(target, mode, accountId, accountEmail);
@@ -242,6 +245,7 @@ function Answer({
       nameMap={nameMap}
       onWrite={() => {
         heldKey.current = key;
+        onWrite();
       }}
       onSent={handleSent}
       onKeep={handleKeep}
@@ -370,6 +374,8 @@ function Conversation({ emails }: { emails: DashboardEmail[] }) {
           request={isWriting ? compose : null}
           accountId={accountId}
           accountEmail={accountEmail}
+          // What is being answered, next to where the answer is written
+          onWrite={() => showMark(readRef.current)}
         >
           {actions}
         </Answer>

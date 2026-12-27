@@ -137,6 +137,24 @@ function getSuggestedActions(
   return suggestions;
 }
 
+/** Shorter in the new look. The AI is still asked with the label. */
+const NEW_LOOK_NAMES: Record<string, string> = {
+  "draft-reply": "Draft a reply",
+  summarize: "Summarize",
+  "lookup-sender": "Look up sender",
+  "archive-label": "Archive and label as handled",
+  "find-related": "Find related emails",
+  "suggest-refine": "Rewrite reply",
+  "refine-draft": "Rewrite draft",
+  "lookup-recipient": "Look up recipients",
+  "improve-subject": "Improve subject",
+  "check-tone": "Check tone",
+  "compose-new": "Draft an email",
+  "search-inbox": "Search mail",
+  "lookup-person": "Look up a person or company",
+  "summarize-inbox": "Summarize inbox",
+};
+
 // detectProviderRouting removed — agent selection is now explicit via dropdown
 
 function fuzzyMatch(text: string, query: string): boolean {
@@ -212,10 +230,16 @@ export function AgentCommandPalette({ isOpen, onClose }: AgentCommandPaletteProp
 
   // Filter quick actions by query
   const filteredActions = useMemo(() => {
-    const allActions = [...suggestedActions, ...quickActions];
+    const allActions = [...suggestedActions, ...quickActions].filter(
+      // The new look archives with a key, and lists a drafted reply only once
+      ({ id }) =>
+        inboxDesign === "classic" ||
+        (id !== "suggest-archive" &&
+          !(id === "draft-reply" && suggestedActions.some((s) => s.id === "suggest-reply"))),
+    );
     if (!query.trim()) return allActions;
     return allActions.filter((a) => fuzzyMatch(a.label, query));
-  }, [query, suggestedActions, quickActions]);
+  }, [query, suggestedActions, quickActions, inboxDesign]);
 
   // When the palette opens, fetch real provider list from the backend if we don't have one yet.
   // Also auto-select a default provider when nothing is selected.
@@ -407,15 +431,18 @@ export function AgentCommandPalette({ isOpen, onClose }: AgentCommandPaletteProp
     return (
       <AskBox
         label="Ask AI"
-        placeholder="Ask AI"
         currentIndex={selectedIndex}
-        inputRef={inputRef}
         value={query}
         onChange={setQuery}
         onKeyDown={handleKeyDown}
         onClose={onClose}
       >
-        {subject && <p className="inbox-about">{subject}</p>}
+        {subject && (
+          <p className="inbox-row" data-quiet="true">
+            <b>About</b>
+            <span>{subject}</span>
+          </p>
+        )}
         {answered && !isTyping ? (
           <AiAnswer
             task={answered}
@@ -427,25 +454,26 @@ export function AgentCommandPalette({ isOpen, onClose }: AgentCommandPaletteProp
           />
         ) : (
           <div className="inbox-choices">
-            {filteredActions.map((action, index) => (
-              <Choice
-                key={action.id}
-                isCurrent={index === selectedIndex && !isTyping}
-                onClick={() => void handleSubmit(action.label)}
-                onMouseEnter={() => setSelectedIndex(index)}
-              >
-                {action.label}
-              </Choice>
-            ))}
-            {isTyping && (
+            {isTyping ? (
               <Choice isCurrent onClick={() => void handleSubmit(query)}>
-                {query.trim()}
+                Ask
               </Choice>
+            ) : (
+              filteredActions.map((action, index) => (
+                <Choice
+                  key={action.id}
+                  isCurrent={index === selectedIndex}
+                  onClick={() => void handleSubmit(action.label)}
+                  onMouseEnter={() => setSelectedIndex(index)}
+                >
+                  {NEW_LOOK_NAMES[action.id] ?? action.label}
+                </Choice>
+              ))
             )}
           </div>
         )}
         {availableProviders.length > 1 && (
-          <p className="inbox-which">
+          <footer className="inbox-foot">
             {availableProviders.map(({ id, name }) => (
               <button
                 key={id}
@@ -455,7 +483,7 @@ export function AgentCommandPalette({ isOpen, onClose }: AgentCommandPaletteProp
                 {name.replace(/ Agent$/, "")}
               </button>
             ))}
-          </p>
+          </footer>
         )}
       </AskBox>
     );

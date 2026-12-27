@@ -1101,3 +1101,24 @@ body {
   background-color: var(--exo-bg-surface-soft);
   @apply font-medium;
 }
+
+/* Short messages at the bottom left. The new look has its own, in inbox.css. */
+html:not([data-look="new"]) .exo-toast {
+  background: #000;
+  color: #fff;
+  @apply flex items-center gap-4 w-fit max-w-lg px-4 py-2.5 rounded-lg shadow-lg text-sm;
+}
+
+html:not([data-look="new"]).dark .exo-toast {
+  background: #f5f5f5;
+  color: #000;
+}
+
+html:not([data-look="new"]) .exo-toast[role="alert"] {
+  background: #dc2626;
+  color: #fff;
+}
+
+html:not([data-look="new"]) .exo-toast button {
+  @apply flex-none font-semibold underline underline-offset-4;
+}

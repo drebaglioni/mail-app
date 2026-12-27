@@ -6,7 +6,14 @@ type SuperhumanAccount = { email: string; snippetCount: number };
 type ImportResult = { imported: number; warnings: string[] };
 
 export function SnippetsEditor() {
-  const { snippets: allSnippets, setSnippets, currentAccountId, accounts } = useAppStore();
+  const {
+    snippets: allSnippets,
+    setSnippets,
+    currentAccountId,
+    accounts,
+    inboxDesign,
+  } = useAppStore();
+  const isNewLook = inboxDesign === "new";
   const [editingSnippet, setEditingSnippet] = useState<Snippet | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -296,7 +303,7 @@ export function SnippetsEditor() {
         <div className="space-y-2">
           {snippets.length === 0 ? (
             <div className="text-sm exo-text-muted text-center py-8 exo-settings-card">
-              No snippets yet. Create one or import from Superhuman.
+              {isNewLook ? "None yet" : "No snippets yet. Create one or import from Superhuman."}
             </div>
           ) : (
             snippets.map((snippet) => (
@@ -398,28 +405,22 @@ function SnippetForm({
           type="text"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. Meeting follow-up"
+          placeholder="Meeting follow-up"
           className="w-full px-3 py-2 text-sm border exo-border-strong rounded bg-[var(--exo-bg-elevated)] exo-text-primary focus:outline-none focus:ring-2 focus:ring-[var(--exo-focus-ring)]"
           autoFocus
         />
       </div>
       <div>
-        <label className="block text-sm font-medium exo-text-secondary mb-1">Content</label>
+        <label className="block text-sm font-medium exo-text-secondary mb-1">Text</label>
         <textarea
           value={body}
           onChange={(e) => setBody(e.target.value)}
-          placeholder="Type your snippet content here..."
+          placeholder="Hi {first_name},"
           rows={6}
           className="w-full px-3 py-2 text-sm border exo-border-strong rounded bg-[var(--exo-bg-elevated)] exo-text-primary focus:outline-none focus:ring-2 focus:ring-[var(--exo-focus-ring)] resize-y"
         />
         <p className="text-xs exo-text-muted mt-1">
-          Use {"{"}
-          <code className="text-xs">first_name</code>
-          {"}"} for the recipient&apos;s first name, {"{"}
-          <code className="text-xs">my_name</code>
-          {"}"} for your name, or any {"{"}
-          <code className="text-xs">custom_placeholder</code>
-          {"}"} that you&apos;ll fill in when inserting.
+          {"{first_name} and {my_name} fill themselves in. Anything else in braces you fill in."}
         </p>
       </div>
       <div className="flex justify-end gap-2">
@@ -435,7 +436,7 @@ function SnippetForm({
           disabled={isSaving || !name.trim() || !body.trim()}
           className="px-3 py-1.5 text-sm bg-[var(--exo-accent)] text-white rounded hover:bg-[var(--exo-accent)] disabled:opacity-50"
         >
-          {snippet ? "Save changes" : "Create snippet"}
+          Save
         </button>
       </div>
     </form>

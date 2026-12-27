@@ -69,6 +69,13 @@
   --due: #ffe600;
   --late: #ff4f00;
 
+  /* Where things start, on the page and in what opens over it */
+  --list: clamp(340px, 38vw, 520px);
+  --edge: 32px;
+  --label: 120px;
+  --indent: calc(var(--edge) + var(--label) + 16px);
+  --measure: 580px;
+
   /* The page's colors, for the parts of the black list that belong to it */
   --page: var(--bg);
   --page-ink: var(--ink);
@@ -173,6 +180,14 @@
   --tone-800: 56 56 56;
   --tone-900: 122 122 122;
   --tone-950: 43 43 43;
+}
+
+/* No room for a column of labels, so they stand above their text */
+@media (max-width: 1060px) {
+  [data-look="new"] {
+    --edge: 24px;
+    --indent: var(--edge);
+  }
 }
 
 /* The browser's own parts of a field, like the calendar on a date */
@@ -300,6 +315,12 @@
 [data-look="new"] .tiptap .is-empty::before {
   color: var(--soft);
   opacity: 1;
+}
+[data-look="new"] button {
+  cursor: default;
+}
+[data-look="new"] button:disabled {
+  opacity: 0.4;
 }
 [data-look="new"] :focus-visible {
   outline: 2px solid var(--ink);

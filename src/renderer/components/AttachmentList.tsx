@@ -355,24 +355,21 @@ export function AttachmentPreviewModal({
 
   if (isNewLook) {
     return (
-      <div className="inbox-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-        <div
-          className="inbox-box inbox-preview"
-          role="dialog"
-          aria-modal="true"
-          aria-label={attachment.filename}
-        >
-          <div className="inbox-box-head">
-            <h2 className="inbox-box-title">{attachment.filename}</h2>
-            <button autoFocus onClick={onClose} title="Close (Esc)">
-              Close
-            </button>
-          </div>
-          {isImage && <img src={dataUrl} alt={attachment.filename} />}
-          {isPdf && <iframe src={dataUrl} title={attachment.filename} />}
-          {!isImage && !isPdf && <p>No preview</p>}
-        </div>
-      </div>
+      <section
+        className="inbox-page inbox-file"
+        role="dialog"
+        aria-modal="true"
+        aria-label={attachment.filename}
+      >
+        <h1>{attachment.filename}</h1>
+        {isImage && <img src={dataUrl} alt={attachment.filename} />}
+        {isPdf && <iframe src={dataUrl} title={attachment.filename} />}
+        <footer className="inbox-dock">
+          <button className="inbox-primary" autoFocus onClick={onClose} title="Close (Esc)">
+            Close
+          </button>
+        </footer>
+      </section>
     );
   }
 

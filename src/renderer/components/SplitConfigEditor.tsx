@@ -1,15 +1,20 @@
 import { useState, useEffect } from "react";
 import { useAppStore } from "../store";
-import { ALL_ACCOUNTS, type InboxSplit, type SplitCondition } from "../../shared/types";
+import {
+  ALL_ACCOUNTS,
+  AutomatedCategorySchema,
+  type InboxSplit,
+  type SplitCondition,
+} from "../../shared/types";
 import { summarizeRules } from "../inbox/tab-rules";
 
 const CONDITION_TYPES = [
-  { value: "from", label: "From", placeholder: "e.g., *@company.com or john@" },
-  { value: "to", label: "To", placeholder: "e.g., *@mycompany.com" },
-  { value: "subject", label: "Subject", placeholder: "e.g., *urgent* or [JIRA]*" },
-  { value: "label", label: "Label", placeholder: "e.g., STARRED, IMPORTANT" },
-  { value: "has_attachment", label: "Attachment", placeholder: "e.g., *.ics, *.pdf" },
-  { value: "category", label: "Kind of mail", placeholder: "e.g., receipts, travel, orders" },
+  { value: "from", label: "From", placeholder: "*@company.com" },
+  { value: "to", label: "To", placeholder: "*@mycompany.com" },
+  { value: "subject", label: "Subject", placeholder: "*urgent*" },
+  { value: "label", label: "Label", placeholder: "STARRED" },
+  { value: "has_attachment", label: "Attachment", placeholder: "*.pdf" },
+  { value: "category", label: "Kind of mail", placeholder: "" },
 ] as const;
 
 interface ConditionEditorProps {
@@ -21,12 +26,20 @@ interface ConditionEditorProps {
 function ConditionEditor({ condition, onChange, onRemove }: ConditionEditorProps) {
   const typeInfo = CONDITION_TYPES.find((t) => t.value === condition.type) || CONDITION_TYPES[0];
   const isNewLook = useAppStore((s) => s.inboxDesign === "new");
+  const kinds = condition.value.split("\n").filter(Boolean);
+  const toggleKind = (kind: string) => {
+    const others = kinds.filter((other) => other !== kind);
+    const next = others.length < kinds.length ? others : [...kinds, kind];
+    onChange({ ...condition, value: next.join("\n") });
+  };
 
   return (
     <div className="flex items-center gap-2 p-2 exo-surface-soft rounded">
       <select
         value={condition.type}
-        onChange={(e) => onChange({ ...condition, type: e.target.value as SplitCondition["type"] })}
+        onChange={(e) =>
+          onChange({ ...condition, type: e.target.value as SplitCondition["type"], value: "" })
+        }
         aria-label="Condition type"
         className="text-sm border rounded px-2 py-1 w-24"
       >
@@ -47,13 +60,30 @@ function ConditionEditor({ condition, onChange, onRemove }: ConditionEditorProps
         {isNewLook ? "Not" : "NOT"}
       </label>
 
-      <input
-        type="text"
-        value={condition.value}
-        onChange={(e) => onChange({ ...condition, value: e.target.value })}
-        placeholder={typeInfo.placeholder}
-        className="flex-1 text-sm border rounded px-2 py-1 font-mono"
-      />
+      {condition.type === "category" ? (
+        <div className="flex flex-1 flex-wrap gap-x-3">
+          {AutomatedCategorySchema.options.map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              aria-pressed={kinds.includes(kind)}
+              onClick={() => toggleKind(kind)}
+              className="text-sm capitalize aria-pressed:font-semibold"
+            >
+              {kind}
+            </button>
+          ))}
+        </div>
+      ) : (
+        // One per line. An input would join the lines into a single word that matches nothing.
+        <textarea
+          value={condition.value}
+          onChange={(e) => onChange({ ...condition, value: e.target.value })}
+          placeholder={typeInfo.placeholder}
+          rows={condition.value.split("\n").length}
+          className="flex-1 text-sm border rounded px-2 py-1 font-mono resize-none"
+        />
+      )}
 
       <button
         onClick={onRemove}
@@ -189,11 +219,7 @@ function SplitEditor({ split, onSave, onCancel, existingCount }: SplitEditorProp
             {isNewLook ? "Add another rule" : "+ Add condition"}
           </button>
           <p className="mt-2 text-xs exo-text-muted">
-            Use <code className="bg-[var(--exo-bg-surface-soft)] px-1 rounded">*</code> as wildcard.
-            Separate alternatives with commas. Examples:{" "}
-            <code className="bg-[var(--exo-bg-surface-soft)] px-1 rounded">*@company.com</code>,
-            <code className="bg-[var(--exo-bg-surface-soft)] px-1 rounded ml-1">john*</code>,
-            <code className="bg-[var(--exo-bg-surface-soft)] px-1 rounded ml-1">*newsletter*</code>
+            One per line. * stands for anything, as in *@company.com.
           </p>
         </div>
 
@@ -314,7 +340,7 @@ export function SplitConfigEditor() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm("Delete this split?")) return;
+    if (!confirm(isNewLook ? "Delete this tab?" : "Delete this split?")) return;
 
     setIsSaving(true);
     try {
@@ -545,7 +571,7 @@ export function SplitConfigEditor() {
 
       {sortedSplits.length === 0 && !isCreating ? (
         <div className="text-center py-8 exo-text-muted">
-          <p className="text-sm">{isNewLook ? "No tabs yet." : "No splits configured yet."}</p>
+          <p className="text-sm">{isNewLook ? "None yet" : "No splits configured yet."}</p>
           <p className="text-xs mt-1">
             {isNewLook
               ? "Make one here, or press + beside your inbox and describe it."

@@ -97,7 +97,7 @@ export function Reply({
   nameMap: Map<string, string>;
   /** What is worth knowing before answering. */
   facts?: ReactNode;
-  /** Runs as soon as the user can type in it. */
+  /** Runs as soon as the user can type in it, and when it takes more room. */
   onWrite: () => void;
   onSent: (sent: SentReply) => void;
   /** Runs when it is left behind with changes in it. */
@@ -149,15 +149,12 @@ export function Reply({
   };
   const leaving = useRef({ written, onKeep });
   leaving.current = { written, onKeep };
-  const started = useRef({
-    text: inOneLine(form.bodyText),
-    people: [...form.to, ...form.bcc].join(),
-  });
+  const started = useRef(inOneLine(form.bodyText));
   useEffect(
     () => () => {
       const { written, onKeep } = leaving.current;
       const text = inOneLine(written.bodyText);
-      if (isFinished.current || !text || text === started.current.text) return;
+      if (isFinished.current || !text || text === started.current) return;
       onKeep(written);
     },
     [],
@@ -178,9 +175,10 @@ export function Reply({
     if (request && request !== lastRequest.current) startWriting();
     lastRequest.current = request;
   }, [request]);
+  // Also when the address fields open, because they take room from the email
   useEffect(() => {
     if (isWriting) onWrite();
-  }, [isWriting]);
+  }, [isWriting, fields]);
 
   // From a reply to one person to a reply to everyone, or back
   const lastMode = useRef(mode);

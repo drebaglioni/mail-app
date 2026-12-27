@@ -43,6 +43,14 @@ typedStyles.replaceSync(`
   mark, mark * { color: #000 !important; }
 `);
 
+/** Brings the marked sentence into view, for an email too long to show all of it. */
+export function showMark(page: Element | null): void {
+  page?.querySelectorAll(".inbox-email").forEach(({ shadowRoot }) => {
+    // In the middle, so it is still there once the reply has grown a few lines
+    shadowRoot?.querySelector("mark")?.scrollIntoView({ block: "center" });
+  });
+}
+
 /** Starts an email to the address, instead of opening another mail app. */
 function handleMailLink(event: Event): void {
   const link = event.composedPath().find((node) => node instanceof Element && node.matches("a"));

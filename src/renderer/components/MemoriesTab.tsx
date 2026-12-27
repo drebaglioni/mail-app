@@ -1,3 +1,4 @@
+import { useAppStore } from "../store";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import type { Memory, DraftMemory, MemoryScope, IpcResponse } from "../../shared/types";
 
@@ -46,6 +47,13 @@ function getPromotionThreshold(memoryType?: string): number {
   return PROMOTION_THRESHOLDS[memoryType ?? "drafting"] ?? 3;
 }
 
+const NEW_LOOK_SCOPES: Record<MemoryScope, string> = {
+  global: "Everyone",
+  person: "Person",
+  domain: "Company",
+  category: "Kind of sender",
+};
+
 const SCOPE_DESCRIPTIONS: Record<MemoryScope, string> = {
   global: "Applies to all drafts",
   person: "Applies to a specific email address",
@@ -60,6 +68,8 @@ export function MemoriesTab({
   accountId: string;
   highlightMemoryIds?: string[];
 }) {
+  const isNewLook = useAppStore((s) => s.inboxDesign === "new");
+  const scopeLabels = isNewLook ? NEW_LOOK_SCOPES : SCOPE_LABELS;
   const [memories, setMemories] = useState<Memory[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -303,7 +313,9 @@ export function MemoriesTab({
           <div className="p-4 mb-4 exo-surface-soft border exo-border-subtle rounded-lg space-y-3">
             <div className="flex gap-3">
               <div>
-                <label className="block text-xs font-medium exo-text-secondary mb-1">Scope</label>
+                <label className="block text-xs font-medium exo-text-secondary mb-1">
+                  {isNewLook ? "For" : "Scope"}
+                </label>
                 <select
                   value={newScope}
                   onChange={(e) => {
@@ -315,7 +327,7 @@ export function MemoriesTab({
                 >
                   {(Object.keys(SCOPE_LABELS) as MemoryScope[]).map((s) => (
                     <option key={s} value={s}>
-                      {SCOPE_LABELS[s]}
+                      {scopeLabels[s]}
                     </option>
                   ))}
                 </select>
@@ -327,7 +339,9 @@ export function MemoriesTab({
                       ? "Email address"
                       : newScope === "domain"
                         ? "Domain"
-                        : "Category name"}
+                        : isNewLook
+                          ? "Which"
+                          : "Category name"}
                   </label>
                   <input
                     type="text"
@@ -353,13 +367,19 @@ export function MemoriesTab({
                 </div>
               )}
             </div>
-            <p className="text-xs exo-text-muted">{SCOPE_DESCRIPTIONS[newScope]}</p>
+            <p className="text-xs exo-text-muted" data-intro>
+              {SCOPE_DESCRIPTIONS[newScope]}
+            </p>
             <div>
               <label className="block text-xs font-medium exo-text-secondary mb-1">Memory</label>
               <textarea
                 value={newContent}
                 onChange={(e) => setNewContent(e.target.value)}
-                placeholder='e.g. "Use a gentler tone" or "Look up their profile at university.edu/directory"'
+                placeholder={
+                  isNewLook
+                    ? "Use a gentler tone"
+                    : 'e.g. "Use a gentler tone" or "Look up their profile at university.edu/directory"'
+                }
                 rows={2}
                 className="w-full px-2 py-1.5 border exo-border-strong rounded text-sm resize-none"
               />
@@ -372,41 +392,47 @@ export function MemoriesTab({
                 }
                 className="px-3 py-1.5 bg-[var(--exo-accent)] text-white text-sm font-medium rounded hover:bg-[var(--exo-accent-strong)] disabled:opacity-50 transition-colors"
               >
-                {isSaving ? "Saving..." : "Save memory"}
+                {isSaving ? "Saving" : "Save"}
               </button>
             </div>
           </div>
         )}
 
         {/* Filter bar */}
-        <div className="flex gap-1 mb-3">
-          {(["all", "global", "person", "domain", "category"] as const).map((scope) => (
-            <button
-              key={scope}
-              onClick={() => setFilterScope(scope)}
-              aria-pressed={filterScope === scope}
-              className={`px-2.5 py-1 text-xs rounded-full transition-colors ${
-                filterScope === scope
-                  ? "bg-[var(--exo-accent-soft)] text-[var(--exo-accent-strong)]"
-                  : "exo-text-muted hover:bg-[var(--exo-bg-surface-hover)]"
-              }`}
-            >
-              {scope === "all" ? "All" : SCOPE_LABELS[scope]}
-              {scope !== "all" && (
-                <span className="ml-1 exo-text-muted">
-                  {memories.filter((m) => m.scope === scope).length}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
+        {(!isNewLook || memories.length > 0) && (
+          <div className="flex gap-1 mb-3">
+            {(["all", "global", "person", "domain", "category"] as const).map((scope) => (
+              <button
+                key={scope}
+                onClick={() => setFilterScope(scope)}
+                aria-pressed={filterScope === scope}
+                className={`px-2.5 py-1 text-xs rounded-full transition-colors ${
+                  filterScope === scope
+                    ? "bg-[var(--exo-accent-soft)] text-[var(--exo-accent-strong)]"
+                    : "exo-text-muted hover:bg-[var(--exo-bg-surface-hover)]"
+                }`}
+              >
+                {scope === "all" ? "All" : scopeLabels[scope]}
+                {scope !== "all" && (
+                  <span className="ml-1 exo-text-muted">
+                    {memories.filter((m) => m.scope === scope).length}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Memory list */}
         {Object.keys(grouped).length === 0 ? (
           <div className="text-center py-8 text-sm exo-text-muted">
-            {memories.length === 0
-              ? "No memories yet. Add one above, or save feedback as a memory after refining a draft."
-              : "No memories match this filter."}
+            {memories.length > 0
+              ? isNewLook
+                ? "None"
+                : "No memories match this filter."
+              : isNewLook
+                ? "None yet. Exo adds some as you edit its drafts."
+                : "No memories yet. Add one above, or save feedback as a memory after refining a draft."}
           </div>
         ) : (
           <div className="space-y-4">
@@ -601,7 +627,7 @@ export function MemoriesTab({
                                   : "bg-amber-50 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400"
                           }`}
                         >
-                          {SCOPE_LABELS[dm.scope]}
+                          {scopeLabels[dm.scope]}
                           {dm.scopeValue ? `: ${dm.scopeValue}` : ""}
                         </span>
                         <span className="text-xs exo-text-muted">
