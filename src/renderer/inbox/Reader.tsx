@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { draftBodyToHtml } from "../../shared/draft-utils";
 import type { AttachmentMeta, DashboardEmail, IpcResponse, ReplyInfo } from "../../shared/types";
 import {
@@ -19,8 +19,9 @@ import { computeLocalReplyInfo } from "../services/reply-info";
 import { buildNameMap, splitAddressList } from "../utils/address-parsing";
 import { decodeHtmlEntities } from "../utils/decode-html-entities";
 import { openNextThread } from "./actions";
-import { askIn, threadNeedsYou } from "./inbox-model";
 import { showMark } from "./EmailText";
+import { findCode } from "./facts";
+import { askIn, threadNeedsYou } from "./inbox-model";
 import { deleteLocalDraft, keepLocalDraft } from "./local-drafts";
 import { Message, prepareMessage } from "./Message";
 import {
@@ -31,7 +32,8 @@ import {
   writeReply,
   type ReplyMode,
 } from "./open-thread";
-import { Reply, type SentReply, type WrittenReply } from "./Reply";
+import { proposedTimesQuery, useProposedTimes } from "./proposed-times";
+import { answerWithTime, Reply, type SentReply, type WrittenReply } from "./Reply";
 import { ThreadActions } from "./ThreadActions";
 
 const PREPARED_AHEAD = 3;
@@ -71,16 +73,20 @@ function useLoadedEmails(): { emails: DashboardEmail[]; isMissing: boolean } {
 /** Gets the next emails ready while nothing else is going on, so that they open at once. */
 function usePreparedAhead(): void {
   const threadId = useAppStore((s) => s.selectedThreadId);
+  const client = useQueryClient();
   useEffect(() => {
     const waiting = requestIdleCallback(() => {
       const threads = selectAdvanceThreads(useAppStore.getState());
       const current = threads.findIndex((thread) => thread.threadId === threadId);
       for (const thread of threads.slice(current + 1, current + 1 + PREPARED_AHEAD)) {
         prepareMessage(thread.latestEmail, askIn(thread));
+        if (threadNeedsYou(thread)) {
+          void client.prefetchQuery(proposedTimesQuery(thread.latestReceivedEmail.id));
+        }
       }
     });
     return () => cancelIdleCallback(waiting);
-  }, [threadId]);
+  }, [threadId, client]);
 }
 
 /** Where reading starts: the first of the new emails, or the last one. */
@@ -136,6 +142,7 @@ function Answer({
   accountId,
   accountEmail,
   nameMap,
+  timeRef,
   onWrite,
   children,
 }: {
@@ -147,6 +154,7 @@ function Answer({
   accountId: string;
   accountEmail: string;
   nameMap: Map<string, string>;
+  timeRef: Ref<(time: string) => void>;
   onWrite: () => void;
   children: ReactNode;
 }) {
@@ -244,6 +252,7 @@ function Answer({
       draft={draft}
       request={request}
       nameMap={nameMap}
+      timeRef={timeRef}
       onWrite={() => {
         heldKey.current = key;
         onWrite();
@@ -255,6 +264,19 @@ function Answer({
     >
       {children}
     </Reply>
+  );
+}
+
+function CopyCode({ code }: { code: string }) {
+  const [isCopied, setIsCopied] = useState(false);
+  const handleCopy = async () => {
+    await navigator.clipboard.writeText(code.replace(/\s/g, ""));
+    setIsCopied(true);
+  };
+  return (
+    <button className="inbox-primary" onClick={() => void handleCopy()}>
+      {isCopied ? "Copied" : `Copy ${code}`}
+    </button>
   );
 }
 
@@ -327,16 +349,43 @@ function Conversation({ emails }: { emails: DashboardEmail[] }) {
   );
   const needsYou = thread !== undefined && threadNeedsYou(thread);
   const ask = askIn(thread);
+  const code = isFromOther ? findCode(target) : null;
+  const [parcel] = useMemo(
+    () => detectTrackingNumbers(emails.map((email) => email.body ?? "")),
+    [emails],
+  );
   // Nobody answers a newsletter, so there the button would only be in the way
-  const showsReply = needsYou || !unsubscribeUrl;
+  const showsReply = needsYou || !(unsubscribeUrl || code || parcel);
+  const times = useProposedTimes(target.id, isFromOther && showsReply);
   const actions = (
-    <ThreadActions
-      emails={emails}
-      sender={isFromOther ? getSenderIdentity(target) : undefined}
-      answering={mode ?? (showsReply ? "reply-all" : undefined)}
-      canReplyToOne={peopleCount > 1}
-      unsubscribeUrl={unsubscribeUrl}
-    />
+    <>
+      {parcel && (
+        <button
+          className={needsYou ? undefined : "inbox-primary"}
+          onClick={() => window.open(parcel.url, "_blank")}
+          title={`${parcel.carrier} ${parcel.trackingNumber}`}
+        >
+          Track package
+        </button>
+      )}
+      <ThreadActions
+        emails={emails}
+        sender={isFromOther ? getSenderIdentity(target) : undefined}
+        answering={mode ?? (showsReply ? "reply-all" : undefined)}
+        canReplyToOne={peopleCount > 1}
+        unsubscribeUrl={unsubscribeUrl}
+      />
+    </>
+  );
+  const timeRef = useRef<(time: string) => void>(null);
+  const handlePickTime = useCallback(
+    (time: string) => {
+      if (timeRef.current) return timeRef.current(time);
+      const text = answerWithTime(time);
+      const reply = { bodyHtml: draftBodyToHtml(text), bodyText: text };
+      useAppStore.getState().openCompose("reply-all", target.id, reply);
+    },
+    [target.id],
   );
 
   return (
@@ -361,8 +410,10 @@ function Conversation({ emails }: { emails: DashboardEmail[] }) {
             email={email}
             isOpen={index + foldedCount >= start || openedIds.has(email.id)}
             ask={email.id === target.id ? ask : undefined}
+            times={email.id === target.id ? times : undefined}
             names={nameMap}
             onOpen={handleOpen}
+            onPickTime={handlePickTime}
             onPreview={handlePreview}
           />
         ))}
@@ -378,6 +429,7 @@ function Conversation({ emails }: { emails: DashboardEmail[] }) {
           accountId={accountId}
           accountEmail={accountEmail}
           nameMap={nameMap}
+          timeRef={timeRef}
           // What is being answered, next to where the answer is written
           onWrite={() => showMark(readRef.current)}
         >
@@ -385,6 +437,7 @@ function Conversation({ emails }: { emails: DashboardEmail[] }) {
         </Answer>
       ) : (
         <footer className="inbox-dock">
+          {code && <CopyCode code={code} />}
           {showsReply && (
             <button
               className={needsYou ? "inbox-primary" : undefined}

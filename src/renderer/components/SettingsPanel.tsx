@@ -79,7 +79,7 @@ const NEW_LOOK_SECTIONS: ReadonlyArray<
     { id: "calendar", name: "Calendar", about: "Which calendars to use" },
   ],
   [
-    { id: "agents", name: "AI", about: "ChatGPT plan" },
+    { id: "agents", name: "AI", about: "Which one, and who pays" },
     { id: "style", name: "Writing style", about: "How drafts sound" },
     { id: "prompts", name: "Instructions", about: "What the AI is told" },
     { id: "memories", name: "Memories", about: "What the AI has learned" },

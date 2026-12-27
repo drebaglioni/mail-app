@@ -167,7 +167,7 @@ test.describe("tab rules", () => {
     expect(rules?.name).toBe("Invoices");
     expect(describeRules(rules?.conditions ?? [])).toEqual([
       "From invoices, contracts",
-      "Subject mentions “invoices”, “contracts”",
+      "Subject with invoices, contracts",
     ]);
     expect(rulesFromWords("all my mail")).toBeNull();
   });
@@ -181,7 +181,7 @@ test.describe("tab rules", () => {
           { type: "subject", value: "merged", negate: true },
         ],
       }),
-    ).toBe("From github.com, and subject doesn’t mention “merged”");
+    ).toBe("From github.com, and subject without merged");
   });
 
   test("starter tabs give way to the user's own", () => {

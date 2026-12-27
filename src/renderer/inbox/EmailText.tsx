@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, type MouseEvent } from "react";
+import type { ProposedTime } from "../../shared/types";
 import { useAppStore } from "../store";
-import type { PreparedEmail } from "./prepare-email";
+import { addNotes, type PreparedEmail } from "./prepare-email";
+import { noteOn } from "./proposed-times";
 
 /*
  * What a person typed gets the app's own typeface and size, so every message
@@ -39,8 +41,21 @@ typedStyles.replaceSync(`
     box-decoration-break: clone;
   }
   mark, mark * { color: #000 !important; }
-  :host-context(.dark) :where(*:not(mark, mark *)) { color: inherit !important; }
-  :host-context(.dark) :where(*:not(img, hr, mark)) { background-color: transparent !important; }
+  /* Said by the app, in the middle of someone else's words, so it looks nothing like them */
+  .exo-note {
+    display: inline-block;
+    margin: 0 4px 0 8px;
+    padding: 1px 6px;
+    border: 0;
+    background: var(--line);
+    color: var(--ink);
+    font-size: 13px !important;
+    line-height: 17px !important;
+    user-select: none;
+  }
+  button.exo-note { background: var(--ink); color: var(--bg); }
+  :host-context(.dark) :where(*:not(mark, mark *, .exo-note)) { color: inherit !important; }
+  :host-context(.dark) :where(*:not(img, hr, mark, .exo-note)) { background-color: transparent !important; }
 `);
 
 /** Brings the marked sentence into view, for an email too long to show all of it. */
@@ -68,7 +83,29 @@ function handleMailLink(event: Event): void {
   });
 }
 
-function TypedEmail({ content, keepsLines }: { content: DocumentFragment; keepsLines: boolean }) {
+function noteElement(time: ProposedTime, onPick: (time: string) => void): Element {
+  // Nothing to press on a time the user can't make
+  const note = document.createElement(time.event ? "span" : "button");
+  note.className = "exo-note";
+  note.textContent = noteOn(time);
+  if (!time.event) {
+    note.title = "Answer with this time";
+    note.addEventListener("click", () => onPick(time.text));
+  }
+  return note;
+}
+
+function TypedEmail({
+  content,
+  keepsLines,
+  times = [],
+  onPickTime,
+}: {
+  content: DocumentFragment;
+  keepsLines: boolean;
+  times?: ProposedTime[];
+  onPickTime: (time: string) => void;
+}) {
   const hostRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const host = hostRef.current;
@@ -77,7 +114,11 @@ function TypedEmail({ content, keepsLines }: { content: DocumentFragment; keepsL
     const root = host.shadowRoot ?? host.attachShadow({ mode: "open" });
     root.adoptedStyleSheets = [typedStyles];
     root.replaceChildren(document.importNode(content, true));
-  }, [content]);
+    addNotes(
+      root,
+      times.map((time) => ({ text: time.text, note: noteElement(time, onPickTime) })),
+    );
+  }, [content, times, onPickTime]);
 
   return (
     <div
@@ -135,9 +176,23 @@ function DesignedEmail({ page }: { page: string }) {
   );
 }
 
-export function EmailText({ email }: { email: PreparedEmail }) {
+export function EmailText({
+  email,
+  times,
+  onPickTime,
+}: {
+  email: PreparedEmail;
+  /** Times to meet that are in it, to say whether the user is free. */
+  times?: ProposedTime[];
+  onPickTime: (time: string) => void;
+}) {
   return email.kind === "typed" ? (
-    <TypedEmail content={email.content} keepsLines={email.keepsLines} />
+    <TypedEmail
+      content={email.content}
+      keepsLines={email.keepsLines}
+      times={times}
+      onPickTime={onPickTime}
+    />
   ) : (
     <DesignedEmail page={email.page} />
   );

@@ -1676,7 +1676,7 @@ export default function App() {
           <strong>AI is off.</strong> {aiProblem}
         </Banner>
       )}
-      {[...extensionAuthRequired.entries()].map(([extId, { displayName, message }]) => (
+      {[...extensionAuthRequired.entries()].map(([extId, { displayName }]) => (
         <Banner
           key={`ext-auth-${extId}`}
           action={{
@@ -1695,7 +1695,7 @@ export default function App() {
           <strong>{displayName}</strong> is signed out
         </Banner>
       ))}
-      {[...agentAuthRequired.entries()].map(([providerId, { displayName, message }]) => (
+      {[...agentAuthRequired.entries()].map(([providerId, { displayName }]) => (
         <Banner
           key={`agent-auth-${providerId}`}
           action={{

@@ -60,7 +60,6 @@ import type {
   DashboardEmail,
   ReplyInfo,
   IpcResponse,
-  ComposeMode,
   AttachmentMeta,
   LocalDraft,
   Memory,

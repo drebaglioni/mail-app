@@ -116,7 +116,8 @@
 /* The height is also in Rows.tsx */
 .inbox-row {
   display: grid;
-  grid-template-columns: var(--name) minmax(0, 1fr) auto;
+  grid-auto-flow: column;
+  grid-template-columns: var(--name) minmax(0, 1fr);
   align-items: center;
   gap: 16px;
   width: 100%;

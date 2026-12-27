@@ -446,9 +446,6 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
       };
 
       // --- Helper: merge+dedup+thread search results (same order as rendered list) ---
-      const currentUserEmail = accounts.find(
-        (a: { id: string }) => a.id === currentAccountId,
-      )?.email;
       const getSearchThreads = () => selectSearchThreads(state);
 
       // --- Helper: navigate search results up/down (by thread) ---

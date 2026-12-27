@@ -1,16 +1,24 @@
 import { ipcMain, BrowserWindow } from "electron";
 import { findAllCalendarAccounts } from "../../extensions/mail-ext-calendar/src/google-calendar-client";
 import {
+  getBusyCalendarEvents,
   getCalendarEventsForDate,
   getAllCalendarSyncStates,
+  getEmail,
   setCalendarVisibility,
   getAccounts,
   type CalendarEventRow,
 } from "../db";
+import { generateEventsForDate } from "../../extensions/mail-ext-calendar/src/demo-data";
+import type { IpcResponse, ProposedTime } from "../../shared/types";
+import { DEMO_INBOX_EMAILS } from "../demo/fake-inbox";
 import { calendarSyncService } from "../services/calendar-sync";
+import { compareWithCalendar, proposedTimesIn } from "../services/proposed-times";
 import { createLogger } from "../services/logger";
 
 const log = createLogger("calendar-ipc");
+
+const useFakeData = process.env.EXO_TEST_MODE === "true" || process.env.EXO_DEMO_MODE === "true";
 
 /** Map DB rows to the shape the renderer expects. */
 function rowsToEvents(rows: CalendarEventRow[]) {
@@ -101,6 +109,42 @@ export function registerCalendarIpc(): void {
         return { success: true };
       } catch (error) {
         log.error({ err: error }, "[Calendar IPC] Failed to set visibility");
+        return { success: false, error: error instanceof Error ? error.message : "Unknown error" };
+      }
+    },
+  );
+
+  // What the user has in their calendar at the times an email proposes
+  ipcMain.handle(
+    "calendar:check-times",
+    async (_event, { emailId }: { emailId: string }): Promise<IpcResponse<ProposedTime[]>> => {
+      try {
+        const email = useFakeData
+          ? DEMO_INBOX_EMAILS.find(({ id }) => id === emailId)
+          : getEmail(emailId);
+        const slots = email?.body ? proposedTimesIn(email.body, email.date, new Date()) : [];
+        if (slots.length === 0) return { success: true, data: [] };
+        if (useFakeData) {
+          const events = slots
+            .flatMap(({ start }) => generateEventsForDate(start.toISOString().slice(0, 10)))
+            .map(({ start, end, ...event }) => ({ ...event, startTime: start, endTime: end }));
+          return { success: true, data: compareWithCalendar(slots, events) };
+        }
+
+        // Without a calendar, "Free" would only mean that Exo doesn't know
+        const accountIds = await findAllCalendarAccounts();
+        const isSynced = getAllCalendarSyncStates().some(({ accountId }) =>
+          accountIds.includes(accountId),
+        );
+        if (!isSynced) return { success: true, data: [] };
+        const starts = slots.map(({ start }) => start.getTime());
+        const events = getBusyCalendarEvents(
+          new Date(Math.min(...starts)),
+          new Date(Math.max(...starts)),
+        ).filter(({ accountId }) => accountIds.includes(accountId));
+        return { success: true, data: compareWithCalendar(slots, events) };
+      } catch (error) {
+        log.error({ err: error }, "[Calendar IPC] Failed to check times");
         return { success: false, error: error instanceof Error ? error.message : "Unknown error" };
       }
     },

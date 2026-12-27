@@ -255,6 +255,7 @@ CREATE TABLE IF NOT EXISTS calendar_events (
   status TEXT DEFAULT 'confirmed',
   location TEXT,
   html_link TEXT,
+  is_free INTEGER DEFAULT 0,
   PRIMARY KEY (id, account_id)
 );
 

@@ -1,12 +1,14 @@
 import {
   useCallback,
   useEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  type Ref,
 } from "react";
 import DOMPurify from "dompurify";
 import { draftBodyToHtml } from "../../shared/draft-utils";
@@ -44,6 +46,7 @@ export type WrittenReply = {
   bcc: string[];
 };
 
+export const answerWithTime = (time: string) => `${time} works for me.`;
 const inOneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 const orNothing = <T,>(list: T[]) => (list.length > 0 ? list : undefined);
 
@@ -76,7 +79,7 @@ export function Reply({
   draft,
   request,
   nameMap,
-  facts,
+  timeRef,
   onWrite,
   onSent,
   onKeep,
@@ -94,8 +97,8 @@ export function Reply({
   request: ComposeState;
   /** Names of the people in the conversation, by address. */
   nameMap: Map<string, string>;
-  /** What is worth knowing before answering. */
-  facts?: ReactNode;
+  /** Gets a function that makes it an answer with one of the times in the email. */
+  timeRef: Ref<(time: string) => void>;
   /** Runs as soon as the user can type in it, and when it takes more room. */
   onWrite: () => void;
   onSent: (sent: SentReply) => void;
@@ -200,7 +203,7 @@ export function Reply({
     form.handleEditorChange(html, text);
   };
 
-  const rewrite = async (request: string) => {
+  const rewrite = async (request: string, isOneTime = false) => {
     if (isRewriting || !form.bodyText.trim()) return;
     setIsRewriting(true);
     form.setError(null);
@@ -219,11 +222,13 @@ export function Reply({
       useNotice.getState().showNotice({
         text: "Rewritten",
         undo: () => replaceText(before.html, before.text),
-        extra: {
-          label: "Always do this",
-          run: () =>
-            void rememberRequest({ request, sender: form.to[0] ?? "", accountId, emailId }),
-        },
+        extra: isOneTime
+          ? undefined
+          : {
+              label: "Always do this",
+              run: () =>
+                void rememberRequest({ request, sender: form.to[0] ?? "", accountId, emailId }),
+            },
       });
     } catch (error) {
       form.setError(error instanceof Error ? error.message : "Couldn’t rewrite");
@@ -231,6 +236,15 @@ export function Reply({
       setIsRewriting(false);
     }
   };
+
+  useImperativeHandle(timeRef, () => (time) => {
+    if (form.bodyText.trim()) {
+      void rewrite(`Say that ${time} works, and no other time.`, true);
+    } else {
+      const text = answerWithTime(time);
+      replaceText(draftBodyToHtml(text), text);
+    }
+  });
 
   const send = useCallback(async () => {
     // Mid-rewrite, the text on screen is about to be replaced
@@ -331,7 +345,6 @@ export function Reply({
   return (
     <>
       <div ref={pageRef} className="inbox-answer" onKeyDown={handleKeyDown}>
-        {facts}
         {fields !== "none" && (
           <AddressFields
             form={form}

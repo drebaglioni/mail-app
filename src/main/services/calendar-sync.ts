@@ -186,6 +186,7 @@ class CalendarSyncService {
           status: e.status,
           location: e.location,
           htmlLink: e.htmlLink,
+          isFree: e.isFree,
         }));
         saveCalendarEvents(rows);
         changed = true;

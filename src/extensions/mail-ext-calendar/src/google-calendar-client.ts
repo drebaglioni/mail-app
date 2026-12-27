@@ -20,6 +20,8 @@ export interface CalendarEvent {
   status: "confirmed" | "tentative" | "cancelled";
   location?: string;
   htmlLink?: string;
+  /** Declined, or marked as "Free" in the calendar. */
+  isFree?: boolean;
 }
 
 export interface CalendarInfo {
@@ -357,5 +359,8 @@ function parseCalendarEvent(
     status: (item.status as "confirmed" | "tentative" | "cancelled") || "confirmed",
     location: item.location || undefined,
     htmlLink: item.htmlLink || undefined,
+    isFree:
+      item.transparency === "transparent" ||
+      item.attendees?.some(({ self, responseStatus }) => self && responseStatus === "declined"),
   };
 }

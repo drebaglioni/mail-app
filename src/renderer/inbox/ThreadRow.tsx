@@ -3,6 +3,7 @@ import { HEURISTIC_ANALYSIS_REASON } from "../../shared/types";
 import { useAppStore, type EmailThread } from "../store";
 import { getSenderIdentity } from "../services/email-capsule";
 import { decodeHtmlEntities } from "../utils/decode-html-entities";
+import { findCode, findTotal, isReceipt } from "./facts";
 import type { KeyLabel } from "./key-email";
 import { usePage } from "./page";
 import { shortDate } from "./short-date";
@@ -43,6 +44,8 @@ export const ThreadRow = memo(function ThreadRow({
     return isCovered ? "step" : "true";
   });
   const isChecked = useAppStore((s) => s.selectedThreadIds.has(threadId));
+  const code = findCode(thread.latestReceivedEmail);
+  const total = isReceipt(thread) ? findTotal(thread.latestReceivedEmail) : null;
 
   return (
     <button
@@ -56,7 +59,11 @@ export const ThreadRow = memo(function ThreadRow({
       onClick={(event) => onClick(thread, event)}
     >
       <b>{getSenderIdentity({ from: thread.displaySender }).name.split("@")[0]}</b>
-      <span>{text ?? (needsYou ? wants(thread) : decodeHtmlEntities(thread.subject))}</span>
+      <span>
+        {text ??
+          (code ? `Code ${code}` : needsYou ? wants(thread) : decodeHtmlEntities(thread.subject))}
+      </span>
+      {total && <data value={total}>{total}</data>}
       <time>{label?.text ?? shortDate(thread.latestReceivedDate)}</time>
     </button>
   );

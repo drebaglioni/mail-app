@@ -99,17 +99,18 @@ const BLOCK =
   /^(?:address|article|aside|blockquote|br|center|div|dl|dt|dd|footer|h[1-6]|header|hr|li|ol|p|pre|section|table|td|th|tr|ul)$/i;
 const SKIPPED = /^(?:style|blockquote)$/i;
 
-/** Wraps `quote` in <mark> wherever it runs. */
-function markQuote(content: DocumentFragment, quote: string): void {
+type Piece = { node: Text; start: number };
+
+/** The words of an email, and which part of it each of them is in. */
+function readWords(content: Node): { text: string; pieces: Piece[] } {
   let text = "";
-  const pieces: Array<{ node: Text; start: number }> = [];
+  const pieces: Piece[] = [];
   const read = (parent: Node) => {
     for (const node of parent.childNodes) {
-      if (node.nodeType === Node.TEXT_NODE) {
-        const words = node.textContent ?? "";
-        pieces.push({ node: node as Text, start: text.length });
-        text += words;
-      } else if (node.nodeType === Node.ELEMENT_NODE) {
+      if (node instanceof Text) {
+        pieces.push({ node, start: text.length });
+        text += node.data;
+      } else {
         // Words on either side of a line break are two words
         const breaksLine = BLOCK.test(node.nodeName);
         if (breaksLine) text += "\n";
@@ -119,7 +120,12 @@ function markQuote(content: DocumentFragment, quote: string): void {
     }
   };
   read(content);
+  return { text, pieces };
+}
 
+/** Wraps `quote` in <mark> wherever it runs. */
+function markQuote(content: DocumentFragment, quote: string): void {
+  const { text, pieces } = readWords(content);
   const found = findQuote(text, quote);
   if (!found) return;
   for (const { node, start } of pieces) {
@@ -130,6 +136,23 @@ function markQuote(content: DocumentFragment, quote: string): void {
     range.setStart(node, from);
     range.setEnd(node, to);
     range.surroundContents(node.ownerDocument.createElement("mark"));
+  }
+}
+
+/** Puts each note right after the words it is about, which come in this order. */
+export function addNotes(content: Node, notes: Array<{ text: string; note: Element }>): void {
+  let done = 0;
+  for (const { text: quote, note } of notes) {
+    const { text, pieces } = readWords(content);
+    const found = findQuote(text.slice(done), quote);
+    if (!found) continue;
+    // Before the comma or the question mark that follows
+    const words = text.slice(done, done + found.end).replace(/[^\p{L}\p{N}]+$/u, "");
+    const end = done + words.length;
+    const piece = pieces.filter(({ start }) => start < end).at(-1);
+    if (!piece) continue;
+    piece.node.splitText(end - piece.start).before(note);
+    done = end + (note.textContent?.length ?? 0);
   }
 }
 

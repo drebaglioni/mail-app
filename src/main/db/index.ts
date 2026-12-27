@@ -3887,6 +3887,8 @@ export type CalendarEventRow = {
   status: string;
   location?: string;
   htmlLink?: string;
+  /** Declined, or marked as "Free" in the calendar. */
+  isFree?: boolean;
 };
 
 export type CalendarSyncStateRow = {
@@ -3904,8 +3906,8 @@ export function saveCalendarEvents(events: CalendarEventRow[]): void {
   const db = getDatabase();
   const stmt = db.prepare(`
     INSERT OR REPLACE INTO calendar_events
-      (id, account_id, calendar_id, summary, start_time, end_time, is_all_day, calendar_name, calendar_color, status, location, html_link)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (id, account_id, calendar_id, summary, start_time, end_time, is_all_day, calendar_name, calendar_color, status, location, html_link, is_free)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const runAll = db.transaction(() => {
     for (const e of events) {
@@ -3922,6 +3924,7 @@ export function saveCalendarEvents(events: CalendarEventRow[]): void {
         e.status,
         e.location || null,
         e.htmlLink || null,
+        e.isFree ? 1 : 0,
       );
     }
   });
@@ -3961,7 +3964,33 @@ export function getCalendarEventsForDate(dateStr: string): CalendarEventRow[] {
       )
     ORDER BY ce.start_time ASC
   `);
-  const rows = stmt.all(datePrefix, dayEnd, dayStart) as Array<Record<string, unknown>>;
+  return toCalendarEvents(stmt.all(datePrefix, dayEnd, dayStart) as Array<Record<string, unknown>>);
+}
+
+/**
+ * Events that take up the user's time around a period. Reaches a day further on
+ * both sides, because the times are stored in the time zone of each event.
+ */
+export function getBusyCalendarEvents(from: Date, to: Date): CalendarEventRow[] {
+  const dayFrom = (date: Date, days: number) =>
+    new Date(date.getTime() + days * 86_400_000).toISOString().slice(0, 10);
+  const stmt = getDatabase().prepare(`
+    SELECT ce.id, ce.account_id AS accountId, ce.calendar_id AS calendarId,
+           ce.summary, ce.start_time AS startTime, ce.end_time AS endTime,
+           ce.is_all_day AS isAllDay, ce.calendar_name AS calendarName,
+           ce.calendar_color AS calendarColor, ce.status, ce.location, ce.html_link AS htmlLink
+    FROM calendar_events ce
+    JOIN calendar_sync_state css ON ce.account_id = css.account_id AND ce.calendar_id = css.calendar_id
+    WHERE ce.status != 'cancelled' AND ce.is_free = 0 AND css.visible = 1
+      AND ce.start_time < ? AND ce.end_time > ?
+    ORDER BY ce.start_time ASC
+  `);
+  return toCalendarEvents(
+    stmt.all(dayFrom(to, 2), dayFrom(from, -1)) as Array<Record<string, unknown>>,
+  );
+}
+
+function toCalendarEvents(rows: Array<Record<string, unknown>>): CalendarEventRow[] {
   return rows.map((row) => ({
     id: row.id as string,
     accountId: row.accountId as string,

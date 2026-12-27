@@ -58,6 +58,19 @@ export const AutomatedCategorySchema = z.enum([
 ]);
 export type AutomatedCategory = z.infer<typeof AutomatedCategorySchema>;
 
+/** A time someone proposes, and what the user has in their calendar then. */
+export type ProposedTime = {
+  /** The words in the email. */
+  text: string;
+  start: string;
+  /** Missing if the email only says when it starts. */
+  end: string | null;
+  /** Whether the email gives it in another time zone than the user's. */
+  isElsewhere: boolean;
+  /** Missing if the user is free. Without times if it takes the whole day. */
+  event: { name: string; start: string | null; end: string | null } | null;
+};
+
 // Categories that should default to "Keep" (not archive-suggested)
 export const KEEP_BY_DEFAULT_CATEGORIES: AutomatedCategory[] = ["orders", "travel", "receipts"];
 

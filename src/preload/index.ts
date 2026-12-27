@@ -890,6 +890,8 @@ const api = {
     getEvents: (date: string): Promise<unknown> =>
       ipcRenderer.invoke("calendar:get-events", { date }),
     checkAccess: (): Promise<unknown> => ipcRenderer.invoke("calendar:check-access"),
+    checkTimes: (emailId: string): Promise<unknown> =>
+      ipcRenderer.invoke("calendar:check-times", { emailId }),
     getCalendars: (): Promise<unknown> => ipcRenderer.invoke("calendar:get-calendars"),
     setVisibility: (accountId: string, calendarId: string, visible: boolean): Promise<unknown> =>
       ipcRenderer.invoke("calendar:set-visibility", { accountId, calendarId, visible }),

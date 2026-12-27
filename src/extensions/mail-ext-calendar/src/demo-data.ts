@@ -22,7 +22,7 @@ const SAMPLE_EVENTS = [
   { summary: "Product Sync", durationMin: 45, startHour: 13 },
 ];
 
-function generateEventsForDate(dateStr: string): CalendarEvent[] {
+export function generateEventsForDate(dateStr: string): CalendarEvent[] {
   // Use date string as seed for deterministic but varied events
   const seed = dateStr.split("-").reduce((a, b) => a + parseInt(b, 10), 0);
   const numEvents = 2 + (seed % 4); // 2-5 events per day

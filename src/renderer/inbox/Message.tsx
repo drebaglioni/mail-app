@@ -1,5 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
 import { memo, useState } from "react";
-import type { AttachmentMeta, DashboardEmail } from "../../shared/types";
+import type { AttachmentMeta, DashboardEmail, IpcResponse, ProposedTime } from "../../shared/types";
 import { useAppStore } from "../store";
 import { getSenderIdentity } from "../services/email-capsule";
 import { getTrustedRemoteImageSender, trustRemoteImageSender } from "../services/trusted-images";
@@ -80,21 +81,41 @@ function Details({
   );
 }
 
+/** Who the sender is, if Exo has looked them up. */
+function Role({ address }: { address: string }) {
+  const { data: role } = useQuery({
+    queryKey: ["sender-role", address],
+    queryFn: async () => {
+      const found: IpcResponse<{ title?: string; company?: string } | null> =
+        await window.api.sender.getProfile(address);
+      return found.success
+        ? [found.data?.title, found.data?.company].filter(Boolean).join(", ")
+        : "";
+    },
+    staleTime: 300_000,
+  });
+  return role ? <span title={role}>{role}</span> : null;
+}
+
 /** One email of the conversation. Folded, it is a single line. */
 export const Message = memo(function Message({
   email,
   isOpen,
   ask,
+  times,
   names,
   onOpen,
+  onPickTime,
   onPreview,
 }: {
   email: DashboardEmail;
   isOpen: boolean;
   ask: string | undefined;
+  times: ProposedTime[] | undefined;
   /** What people are called, by address, for headers that only have the address. */
   names: Map<string, string>;
   onOpen: (id: string) => void;
+  onPickTime: (time: string) => void;
   onPreview: (file: AttachmentMeta, data: string) => void;
 }) {
   // Redraws it when the theme changes, since a designed email depends on it
@@ -149,6 +170,7 @@ export const Message = memo(function Message({
           data-testid="thread-message-header"
         >
           <b>{name}</b>
+          {!isOwn && <Role address={sender.email} />}
           <time>{shortDate(Date.parse(email.date))}</time>
           {recipients && <span>{recipients}</span>}
         </button>
@@ -163,7 +185,11 @@ export const Message = memo(function Message({
             onAnswer={(mode) => useAppStore.getState().openCompose(mode, email.id)}
           />
         )}
-        {prepared ? <EmailText email={prepared} /> : <p role="status">Loading</p>}
+        {prepared ? (
+          <EmailText email={prepared} times={times} onPickTime={onPickTime} />
+        ) : (
+          <p role="status">Loading</p>
+        )}
         {email.attachments && email.attachments.length > 0 && email.accountId && (
           <ReceivedFiles
             files={email.attachments}

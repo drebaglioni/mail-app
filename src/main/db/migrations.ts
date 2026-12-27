@@ -653,6 +653,21 @@ export const NUMBERED_MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 16,
+    name: "add_whether_events_leave_the_user_free",
+    up: (db) => {
+      const columns = db.prepare("PRAGMA table_info(calendar_events)").all() as Array<{
+        name: string;
+      }>;
+      if (columns.length === 0 || columns.some(({ name }) => name === "is_free")) return;
+      db.exec(`
+        ALTER TABLE calendar_events ADD COLUMN is_free INTEGER DEFAULT 0;
+        -- Google only sends what changed since, so ask for every event once more
+        UPDATE calendar_sync_state SET sync_token = NULL;
+      `);
+    },
+  },
 ];
 
 // Frozen migration-local classifier used by migration 9.
