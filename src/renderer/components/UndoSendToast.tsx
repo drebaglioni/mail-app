@@ -7,6 +7,7 @@ const cancelHandlers = new Map<string, () => void>();
 
 function UndoSendToastItem({ item }: { item: UndoSendItem }) {
   const removeUndoSend = useAppStore((s) => s.removeUndoSend);
+  const sentText = useAppStore((s) => (s.inboxDesign === "new" ? "Sent" : "Message sent."));
   const [sendError, setSendError] = useState<string | null>(null);
   const sendTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sentRef = useRef(false);
@@ -150,7 +151,7 @@ function UndoSendToastItem({ item }: { item: UndoSendItem }) {
   return (
     <div className="exo-toast">
       <span className="text-sm">
-        {sendError ? <span className="text-red-400">{sendError}</span> : "Message sent."}
+        {sendError ? <span className="text-red-400">{sendError}</span> : sentText}
       </span>
       {!sentRef.current && !sendError && (
         <button

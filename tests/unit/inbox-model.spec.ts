@@ -69,7 +69,8 @@ test.describe("new inbox", () => {
       splits: [receiptsTab],
       emails: [
         makeEmail("ask", person),
-        makeEmail("note", fyi),
+        makeEmail("note", fyi, { date: new Date().toISOString() }),
+        makeEmail("old-note", fyi),
         makeEmail("receipt", receipt),
         makeEmail("receipt-question", { ...receipt, needsReply: true }),
         makeEmail("declined-card", { ...receipt, automatedCategory: "other", priority: "high" }),
@@ -80,14 +81,13 @@ test.describe("new inbox", () => {
   });
 
   test("puts each email in one clear place", () => {
-    const { needsYou, worthALook, unsorted, groups, tabs } = inbox();
+    const { needsYou, others, groups, tabs } = inbox();
     expect(ids(needsYou)).toEqual(["ask", "receipt-question"]);
-    // An urgent automated email gets its own line instead of being folded away
-    expect(ids(worthALook)).toEqual(["declined-card"]);
-    expect(ids(unsorted)).toEqual(["new"]);
+    // Urgent automated mail and mail Exo hasn't sorted aren't folded away
+    expect(ids(others)).toEqual(["declined-card", "new", "note"]);
     expect(groups.map((group) => [group.id, ids(group.threads)])).toEqual([
-      ["good-to-know", ["note"]],
       ["newsletters", ["newsletter"]],
+      ["older", ["old-note"]],
     ]);
     // Needing an answer keeps it in the inbox and in its tab
     expect(tabs.map((tab) => tab.count)).toEqual([2]);
@@ -112,7 +112,7 @@ test.describe("new inbox", () => {
     });
     const { tabThreads, groups } = inbox();
     expect(ids(tabThreads)).toEqual(["note", "receipt-question"]);
-    expect(groups.map((group) => group.id)).toEqual(["newsletters", "receipts"]);
+    expect(groups.map((group) => group.id)).toEqual(["newsletters", "receipts", "older"]);
   });
 
   test("after the last person, the next email is not the next newsletter", () => {
@@ -131,11 +131,11 @@ test.describe("key emails", () => {
   const yesterday = new Date(2026, 0, 4, 12);
 
   test("reads a deadline from the day the email was sent", () => {
-    expect(label("Can you reply by EOD?")).toBe("Due today");
-    expect(label("I need this by tomorrow", yesterday)).toBe("Due today");
+    expect(label("Can you reply by EOD?")).toBe("Today");
+    expect(label("I need this by tomorrow", yesterday)).toBe("Today");
     expect(label("Can you reply by EOD?", yesterday)).toBe("Overdue");
-    expect(label("Please send it before Tuesday")).toBe("Due tomorrow");
-    expect(label("Please countersign the contract")).toBe("To sign");
+    expect(label("Please send it before Tuesday")).toBe("Tomorrow");
+    expect(label("Please countersign the contract")).toBe("Sign");
   });
 
   test("leaves ordinary mail alone", () => {

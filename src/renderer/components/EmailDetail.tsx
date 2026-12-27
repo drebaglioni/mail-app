@@ -1,11 +1,5 @@
 import React, { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback } from "react";
-import {
-  selectAdvanceThreads,
-  selectInbox,
-  selectOpenThread,
-  selectViewMode,
-  useAppStore,
-} from "../store";
+import { useAppStore, useSplitFilteredThreads } from "../store";
 import DOMPurify from "dompurify";
 import {
   Archive,
@@ -37,9 +31,21 @@ import {
   isHtmlContent,
   hasRichBackground,
   stripLargeDataUris,
-  type BodyLook,
 } from "../services/email-body-cache";
-import { splitAddressList, extractFirstName } from "../utils/address-parsing";
+import {
+  buildNameMap,
+  extractFirstName,
+  joinNames,
+  parseRecipientFirstNames,
+  splitAddressList,
+} from "../utils/address-parsing";
+import { computeLocalReplyInfo } from "../services/reply-info";
+import {
+  detectTrackingNumbers,
+  detectUnsubscribeUrl,
+  type TrackingInfo,
+} from "../services/email-facts";
+import { getTrustedRemoteImageSender, trustRemoteImageSender } from "../services/trusted-images";
 import { splitQuotedContent } from "../services/quote-elision";
 import { ComposeEditor } from "./ComposeEditor";
 import { formatSnoozeTime } from "./SnoozeMenu";
@@ -62,22 +68,9 @@ import type {
 } from "../../shared/types";
 import type { RestoredDraft } from "../store";
 import { useComposeForm } from "../hooks/useComposeForm";
-import { THREAD_NAV_EVENT, isInputFocused } from "../hooks/useKeyboardShortcuts";
+import { THREAD_NAV_EVENT } from "../hooks/useKeyboardShortcuts";
 import type { ComposeFormState } from "../hooks/useComposeForm";
 import { ComposeToolbar } from "./ComposeToolbar";
-import { CLOSE_COMPOSE_EVENT, openNextThread } from "../inbox/actions";
-import type { Ask } from "../inbox/email-page";
-import { FilesToSend, ReceivedFiles } from "../inbox/Files";
-import { askIn } from "../inbox/inbox-model";
-import { MarkedText } from "../inbox/MarkedText";
-import { Message } from "../inbox/Message";
-import { ReadingPane, type ReadingAction } from "../inbox/ReadingPane";
-import { RememberBox } from "../inbox/RememberBox";
-import { Rewrites } from "../inbox/Rewrites";
-import { SendRow } from "../inbox/SendRow";
-import { useUnreadReply } from "../inbox/use-unread-reply";
-import { selectSearchThreads } from "../utils/searchResults";
-import { decodeHtmlEntities } from "../utils/decode-html-entities";
 import { FromSelector } from "./FromSelector";
 import { CrossAccountFromSelector } from "./CrossAccountFromSelector";
 import { trackEvent, captureException } from "../services/posthog";
@@ -160,146 +153,34 @@ declare global {
   }
 }
 
-/**
- * Escape HTML entities for safe display in quoted content.
- */
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-/**
- * Parse a comma-separated address header into an array of bare email addresses.
- */
-function parseAddressList(header: string): string[] {
-  return header
-    .split(",")
-    .map((s) => s.trim())
-    .map((s) => {
-      const match = s.match(/<([^>]+)>/);
-      return match ? match[1] : s;
-    })
-    .filter(Boolean);
-}
-
-/**
- * Compute ReplyInfo locally from a DashboardEmail without any IPC call.
- * This mirrors the logic from compose.ipc.ts extractReplyInfo but runs entirely
- * in the renderer process using data already in the store, so the reply pane
- * can open instantly. The inReplyTo/references fields use the email ID as a
- * placeholder — they get patched with proper Gmail Message-ID headers via
- * an async IPC call after the pane is already visible.
- */
-function computeLocalReplyInfo(
-  email: DashboardEmail,
-  mode: ComposeMode,
-  userEmail?: string,
-): ReplyInfo {
-  const fromMatch = email.from.match(/<([^>]+)>/) || [null, email.from];
-  const fromEmail = fromMatch[1] || email.from;
-
-  const toAddresses = parseAddressList(email.to);
-  const ccAddresses = email.cc ? parseAddressList(email.cc) : [];
-
-  const cc: string[] = [];
-  if (mode === "reply-all") {
-    const exclude = new Set([fromEmail.toLowerCase()]);
-    if (userEmail) exclude.add(userEmail.toLowerCase());
-
-    const seen = new Set<string>();
-    for (const addr of [...toAddresses, ...ccAddresses]) {
-      const lower = addr.toLowerCase();
-      if (!exclude.has(lower) && !seen.has(lower)) {
-        seen.add(lower);
-        cc.push(addr);
-      }
-    }
-  }
-
-  let subject = email.subject;
-  if (mode === "forward") {
-    if (!subject.toLowerCase().startsWith("fwd:")) {
-      subject = `Fwd: ${subject}`;
-    }
-  } else {
-    if (!subject.toLowerCase().startsWith("re:")) {
-      subject = `Re: ${subject}`;
-    }
-  }
-
-  const dateStr = new Date(email.date).toLocaleString("en-US", {
-    weekday: "short",
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-  const escapedFrom = escapeHtml(email.from);
-  const escapedSubject = escapeHtml(email.subject);
-  const escapedTo = escapeHtml(email.to);
-
-  const originalBody = email.body ?? "";
-
-  let quotedBody: string;
-  let attribution: string;
-
-  if (mode === "forward") {
-    let attachmentLine = "";
-    if (email.attachments?.length) {
-      const names = email.attachments.map((a) => escapeHtml(a.filename)).join(", ");
-      attachmentLine = `<br>Attachments: ${names}`;
-    }
-    attribution = `---------- Forwarded message ---------<br>From: <strong>${escapedFrom}</strong><br>Date: ${dateStr}<br>Subject: ${escapedSubject}<br>To: ${escapedTo}${attachmentLine}`;
-    quotedBody = `<br><br><div class="gmail_quote"><div dir="ltr" class="gmail_attr">${attribution}</div><br><br>${originalBody}</div>`;
-  } else {
-    attribution = `On ${dateStr}, ${escapedFrom} wrote:`;
-    quotedBody = `<br><br><div class="gmail_quote"><div dir="ltr" class="gmail_attr">${attribution}</div><blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex">${originalBody}</blockquote></div>`;
-  }
-
-  return {
-    to: mode === "forward" ? [] : [fromEmail],
-    cc,
-    subject,
-    threadId: email.threadId,
-    inReplyTo: email.id,
-    references: email.id,
-    quotedBody,
-    originalBody,
-    attribution,
-    ...(mode === "forward" &&
-      email.attachments?.length && {
-        forwardedAttachments: email.attachments,
-      }),
-  };
-}
-
 // isHtmlContent and hasRichBackground are imported from email-body-cache.ts
 // isPlainTextInHtml is internal to the cache (only needed for sanitization)
 
 /**
  * Renders email body content - for expanded view, no max height.
- * look.useLightMode: when true, renders with dark text on transparent bg (for white card containers).
+ * useLightMode: when true, renders with dark text on transparent bg (for white card containers).
  * When false, renders with light text on dark bg (for dark card containers).
  */
 function EmailBodyRenderer({
   emailId,
   body,
-  look,
+  useLightMode,
+  allowRemoteImages,
 }: {
   emailId: string;
   body: string;
-  look: BodyLook;
+  useLightMode: boolean;
+  allowRemoteImages: boolean;
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [iframeHeight, setIframeHeight] = useState(200);
 
   // Use the LRU cache to avoid re-running DOMPurify on every email switch.
   // On cache hit this is a Map lookup; on miss it sanitizes and caches the result.
-  const cached = emailBodyCache.getOrCompute(emailId, body, look);
+  const cached = useMemo(
+    () => emailBodyCache.getOrCompute(emailId, body, useLightMode, allowRemoteImages),
+    [emailId, body, useLightMode, allowRemoteImages],
+  );
   const isHtml = cached.isHtml;
   const htmlContent = cached.isHtml ? cached.htmlContent : null;
 
@@ -316,10 +197,15 @@ function EmailBodyRenderer({
   // This handles the case where the body arrives entity-encoded (e.g. from
   // a Gmail API text/plain fallback that contains HTML source), so
   // isHtmlContent(body) returns false but isHtmlContent(decodedBody) is true.
-  const recoveredHtml =
-    isHtml || !decodedBody || !isHtmlContent(decodedBody)
-      ? null
-      : emailBodyCache.getOrCompute(`${emailId}:recovered`, decodedBody, look);
+  const recoveredHtml = useMemo(() => {
+    if (isHtml || !decodedBody || !isHtmlContent(decodedBody)) return null;
+    return emailBodyCache.getOrCompute(
+      `${emailId}:recovered`,
+      decodedBody,
+      useLightMode,
+      allowRemoteImages,
+    );
+  }, [isHtml, decodedBody, emailId, useLightMode, allowRemoteImages]);
 
   const shouldRenderIframe =
     (isHtml && htmlContent) || (recoveredHtml?.isHtml && recoveredHtml.htmlContent);
@@ -435,109 +321,13 @@ function EmailBodyRenderer({
     );
   }
 
-  if (look.newLook) return <MarkedText text={decodedBody} ask={look.newLook.ask} />;
-
   return (
-    <div className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--exo-text-secondary)]">
+    <div
+      className={`whitespace-pre-wrap text-sm leading-relaxed ${useLightMode ? "text-[var(--exo-text-secondary)]" : "text-[var(--exo-text-secondary)]"}`}
+    >
       {decodedBody}
     </div>
   );
-}
-
-// ===== Package Tracking Detection =====
-
-interface TrackingInfo {
-  carrier: string;
-  trackingNumber: string;
-  url: string;
-}
-
-function detectTrackingNumbers(bodies: string[]): TrackingInfo[] {
-  const combined = bodies.map((b) => b.replace(/<[^>]*>/g, " ")).join(" ");
-  const results: TrackingInfo[] = [];
-  const seen = new Set<string>();
-
-  const addMatch = (carrier: string, num: string, url: string) => {
-    if (!seen.has(num)) {
-      seen.add(num);
-      results.push({ carrier, trackingNumber: num, url });
-    }
-  };
-
-  // UPS: 1Z + 16 alphanumeric (very distinctive)
-  for (const m of combined.matchAll(/\b1Z[A-Z0-9]{16}\b/gi)) {
-    addMatch(
-      "UPS",
-      m[0].toUpperCase(),
-      `https://www.ups.com/track?tracknum=${encodeURIComponent(m[0])}`,
-    );
-  }
-
-  // USPS: distinctive prefixes + 18 digits
-  for (const m of combined.matchAll(/\b(?:9400|9205|9270|9261|9202|9407|9303)\d{18}\b/g)) {
-    addMatch("USPS", m[0], `https://tools.usps.com/go/TrackConfirmAction?tLabels=${m[0]}`);
-  }
-
-  // USPS international: 2 letters + 9 digits + US
-  for (const m of combined.matchAll(/\b[A-Z]{2}\d{9}US\b/g)) {
-    addMatch("USPS", m[0], `https://tools.usps.com/go/TrackConfirmAction?tLabels=${m[0]}`);
-  }
-
-  // FedEx: distinctive prefixes (96 + 20 digits, 61 + 18 digits)
-  for (const m of combined.matchAll(/\b(?:96\d{20}|61\d{18})\b/g)) {
-    addMatch("FedEx", m[0], `https://www.fedex.com/fedextrack/?trknbr=${m[0]}`);
-  }
-
-  // FedEx: 12 or 15 digit numbers only when "FedEx" appears in the email
-  if (/fedex/i.test(combined)) {
-    for (const m of combined.matchAll(/(?<!\d)\d{12}(?!\d)/g)) {
-      addMatch("FedEx", m[0], `https://www.fedex.com/fedextrack/?trknbr=${m[0]}`);
-    }
-    for (const m of combined.matchAll(/(?<!\d)\d{15}(?!\d)/g)) {
-      addMatch("FedEx", m[0], `https://www.fedex.com/fedextrack/?trknbr=${m[0]}`);
-    }
-  }
-
-  // DHL: 10 digit numbers only when "DHL" appears in the email
-  if (/\bDHL\b/i.test(combined)) {
-    for (const m of combined.matchAll(/(?<!\d)\d{10}(?!\d)/g)) {
-      addMatch(
-        "DHL",
-        m[0],
-        `https://www.dhl.com/us-en/home/tracking/tracking-express.html?submit=1&tracking-id=${m[0]}`,
-      );
-    }
-  }
-
-  // Amazon Logistics: TBA + 12-15 digits
-  for (const m of combined.matchAll(/\bTBA\d{12,15}\b/g)) {
-    addMatch("Amazon", m[0], `https://www.amazon.com/progress-tracker/package?trackingId=${m[0]}`);
-  }
-
-  return results;
-}
-
-// ===== Unsubscribe Link Detection =====
-
-function detectUnsubscribeUrl(bodies: string[]): string | null {
-  // Search from latest email backwards (most recent unsubscribe link is most relevant)
-  for (let i = bodies.length - 1; i >= 0; i--) {
-    const body = bodies[i];
-
-    // Match <a> tags where href or link text contains "unsubscribe"
-    const linkRegex = /<a\s[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
-    let match;
-    while ((match = linkRegex.exec(body)) !== null) {
-      const href = match[1];
-      const text = match[2].replace(/<[^>]*>/g, "");
-      if (/unsubscribe/i.test(href) || /unsubscribe/i.test(text)) {
-        if (href.startsWith("http://") || href.startsWith("https://")) {
-          return href;
-        }
-      }
-    }
-  }
-  return null;
 }
 
 interface KeyDetail {
@@ -691,24 +481,6 @@ function renderCapsuleIcon(icon: CapsuleIconKey): React.ReactNode {
   }
 }
 
-function getTrustedRemoteImageSender(senderEmail: string): boolean {
-  if (!senderEmail.includes("@")) return false;
-  try {
-    return window.localStorage.getItem(`exo:remote-images:${senderEmail.toLowerCase()}`) === "true";
-  } catch {
-    return false;
-  }
-}
-
-function trustRemoteImageSender(senderEmail: string): void {
-  if (!senderEmail.includes("@")) return;
-  try {
-    window.localStorage.setItem(`exo:remote-images:${senderEmail.toLowerCase()}`, "true");
-  } catch {
-    // localStorage can be unavailable in hardened test contexts.
-  }
-}
-
 /**
  * Renders an address list (From, To, Cc, Bcc) with Superhuman-style name display.
  * Default: shows just names. Double-click toggles to show full name + email.
@@ -816,68 +588,6 @@ function AddressField({
   );
 }
 
-/** Split an RFC 2822 address list, respecting commas inside quotes, angle brackets, and comments */
-/** Build a map of email address → display name from all headers in a thread */
-function buildNameMap(threadEmails: DashboardEmail[]): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const e of threadEmails) {
-    // Extract from all address headers (from, to, cc, bcc)
-    for (const header of [e.from, e.to, e.cc || "", e.bcc || ""]) {
-      for (const part of splitAddressList(header)) {
-        const trimmed = part.trim();
-        if (!trimmed) continue;
-        const nameMatch = trimmed.match(/^([^<]+)<([^>]+)>/);
-        if (nameMatch) {
-          const name = nameMatch[1].trim().replace(/"/g, "");
-          const addr = nameMatch[2].trim().toLowerCase();
-          if (name && !map.has(addr)) map.set(addr, name);
-        }
-      }
-    }
-  }
-  return map;
-}
-
-const firstName = extractFirstName;
-
-function parseRecipientFirstNames(
-  header: string,
-  currentUserEmail?: string,
-  nameMap?: Map<string, string>,
-): string[] {
-  if (!header) return [];
-  return splitAddressList(header).map((r) => {
-    const nameMatch = r.match(/^([^<]+)</);
-    const emailMatch = r.match(/<([^>]+)>/)?.[1] || r.trim();
-    if (currentUserEmail && emailMatch.toLowerCase() === currentUserEmail.toLowerCase())
-      return "Me";
-    if (nameMatch) {
-      const extracted = firstName(nameMatch[1].trim().replace(/"/g, ""));
-      if (!extracted.includes("@")) return extracted;
-      // Name part is actually an email address — fall through to nameMap lookup
-    }
-    if (nameMap) {
-      const resolved = nameMap.get(emailMatch.toLowerCase());
-      if (resolved) return firstName(resolved);
-    }
-    return emailMatch;
-  });
-}
-
-/** Join names with commas and & for the last one, with overflow */
-function joinNames(names: string[], maxVisible = 6): string {
-  if (names.length === 0) return "";
-  if (names.length === 1) return names[0];
-  if (names.length === 2) return `${names[0]} & ${names[1]}`;
-  if (names.length <= maxVisible)
-    return names.slice(0, -1).join(", ") + ` & ${names[names.length - 1]}`;
-  const remaining = names.length - maxVisible;
-  return (
-    names.slice(0, maxVisible).join(", ") +
-    ` & ${remaining} ${remaining === 1 ? "other" : "others"}`
-  );
-}
-
 /** Build full Superhuman-style header: "Sarah to Mike & Jake" or "Me to Sarah. Bcc: Me" */
 function formatMessageHeader(
   email: DashboardEmail,
@@ -890,7 +600,7 @@ function formatMessageHeader(
   const senderFirst = isFromMe
     ? "Me"
     : senderMatch
-      ? firstName(senderMatch[1].trim().replace(/"/g, ""))
+      ? extractFirstName(senderMatch[1].trim().replace(/"/g, ""))
       : email.from;
 
   const toNames = parseRecipientFirstNames(email.to, currentUserEmail, nameMap);
@@ -927,7 +637,6 @@ function ThreadMessage({
   accountId,
   threadEmails,
   onPreviewAttachment,
-  newLook,
 }: {
   email: DashboardEmail;
   isExpanded: boolean;
@@ -941,8 +650,6 @@ function ThreadMessage({
   accountId?: string;
   threadEmails: DashboardEmail[];
   onPreviewAttachment?: (attachment: AttachmentMeta, data: string) => void;
-  /** Set in the new look, with what to highlight if someone is waiting on the user. */
-  newLook?: { ask?: Ask };
 }) {
   // Build name lookup from thread context (resolves bare emails to display names)
   const nameMap = useMemo(() => buildNameMap(threadEmails), [threadEmails]);
@@ -1019,80 +726,6 @@ function ThreadMessage({
   const useWhiteCard = isDark && isRich;
   // Iframe/text uses light-mode colors unless we're in dark mode with a non-rich email
   const useDarkContent = isDark && !isRich;
-
-  // Cache key uses `:trimmed` suffix so stripped and full body are cached separately.
-  // The LRU cache keys on emailId — since the same email has two body variants,
-  // the suffix prevents one from overwriting the other on toggle.
-  const isTrimmed = hasQuotedContent && !showQuotedBody;
-  const body = lightBody !== null && (
-    <EmailBodyRenderer
-      emailId={isTrimmed ? `${email.id}:trimmed` : email.id}
-      body={isTrimmed ? newContent : lightBody}
-      look={{
-        useLightMode: !useDarkContent,
-        allowRemoteImages,
-        newLook: newLook && { isDarkWindow: isDark, ask: newLook.ask },
-      }}
-    />
-  );
-
-  if (newLook) {
-    return (
-      <Message
-        email={email}
-        name={isFromMe ? "You" : senderName}
-        address={
-          isFromMe
-            ? `to ${joinNames(parseRecipientFirstNames(email.to, currentUserEmail, nameMap))}`
-            : senderEmail
-        }
-        preview={snippet}
-        isOpen={isExpanded}
-        onToggle={threadEmails.length > 1 ? onToggle : undefined}
-        onReply={onReply}
-        onReplyAll={onReplyAll}
-        onForward={onForward}
-      >
-        {remoteImageCount > 0 && !allowRemoteImages && (
-          <p className="inbox-aside">
-            {remoteImageCount === 1
-              ? "A picture was left out, because loading it"
-              : `${remoteImageCount} pictures were left out, because loading them`}{" "}
-            can tell the sender you opened this.{" "}
-            <button onClick={() => setAllowRemoteImages(true)}>
-              {remoteImageCount === 1 ? "Show it" : "Show them"}
-            </button>{" "}
-            <button
-              onClick={() => {
-                trustRemoteImageSender(normalizedSenderEmail);
-                setAllowRemoteImages(true);
-              }}
-            >
-              Always for {senderName}
-            </button>
-          </p>
-        )}
-        <div className="inbox-text" data-ph-no-capture>
-          {body || <p role="status">Loading…</p>}
-        </div>
-        {hasQuotedContent && (
-          <p className="inbox-aside">
-            <button onClick={() => setShowQuotedBody(!showQuotedBody)}>
-              {showQuotedBody ? "Hide the earlier emails" : "Show the earlier emails"}
-            </button>
-          </p>
-        )}
-        {!!email.attachments?.length && accountId && onPreviewAttachment && (
-          <ReceivedFiles
-            files={email.attachments}
-            emailId={email.id}
-            accountId={accountId}
-            onPreview={onPreviewAttachment}
-          />
-        )}
-      </Message>
-    );
-  }
 
   if (!isExpanded) {
     // Collapsed row - single line like Superhuman
@@ -1338,7 +971,15 @@ function ThreadMessage({
                 </div>
               </div>
             )}
-            {body}
+            {/* Cache key uses `:trimmed` suffix so stripped and full body are cached separately.
+                The LRU cache keys on emailId — since the same email has two body variants,
+                the suffix prevents one from overwriting the other on toggle. */}
+            <EmailBodyRenderer
+              emailId={hasQuotedContent && !showQuotedBody ? `${email.id}:trimmed` : email.id}
+              body={hasQuotedContent && !showQuotedBody ? newContent : lightBody}
+              useLightMode={!useDarkContent}
+              allowRemoteImages={allowRemoteImages}
+            />
           </>
         )}
         {hasQuotedContent && (
@@ -1395,7 +1036,6 @@ function InlineReply({
   watchedDraftEmailId,
   onDiscardDraft,
   nameMap: externalNameMap,
-  isDocked,
 }: {
   replyInfo: ReplyInfo;
   accountId: string;
@@ -1419,8 +1059,6 @@ function InlineReply({
   onDiscardDraft?: () => void;
   /** Map of lowercase email → display name for rendering name chips */
   nameMap?: Map<string, string>;
-  /** Sits under the email at all times, as in the new look, instead of inside it. */
-  isDocked: boolean;
 }) {
   const isForward = composeMode === "forward";
 
@@ -1540,8 +1178,6 @@ function InlineReply({
   const [isClassifyingMemory, setIsClassifyingMemory] = useState(false);
   const [isSavingMemory, setIsSavingMemory] = useState(false);
   const [memorySaved, setMemorySaved] = useState(false);
-  // The new look's version of the same offer
-  const [requestToRemember, setRequestToRemember] = useState<string | null>(null);
 
   // Derive sender email and domain from reply recipients (the person we're replying to)
   const senderEmail = replyInfo.to[0]
@@ -1655,77 +1291,93 @@ function InlineReply({
     // the latest render closure when the effect fires.
   }, [externalDraftCreatedAt]);
 
-  /** Puts a rewritten version on screen. Resolves to whether that worked. */
-  const rewrite = async (emailId: string, request: string): Promise<boolean> => {
-    if (isRefining) return false;
+  const handleRefine = useCallback(async () => {
+    if (!refineCritique.trim() || !draftEmailId || isRefining) return;
     setIsRefining(true);
     form.setError(null);
     try {
-      const result: IpcResponse<string> = await window.api.drafts.refine(
-        emailId,
-        form.bodyText,
-        request,
-      );
-      if (!result.success) {
-        form.setError(result.error);
-        return false;
+      const raw = await window.api.drafts.refine(draftEmailId, form.bodyText, refineCritique);
+      const result = raw as Record<string, unknown>;
+      if (!result || typeof result !== "object" || !("success" in result)) {
+        form.setError("Unexpected response from draft refinement");
+        return;
       }
-      const html = draftBodyToHtml(result.data);
-      // Kept so the rewrite can be undone
+      if (!result.success) {
+        form.setError(String(result.error || "Failed to refine draft"));
+        return;
+      }
+      const refinedText = result.data as string;
+      if (typeof refinedText !== "string") {
+        form.setError("Invalid refinement result");
+        return;
+      }
+      // Save current content so user can revert (only on success)
       setPreRefineContent({ bodyHtml: form.bodyHtml, bodyText: form.bodyText });
-      setEditorInitialContent(html);
-      form.handleEditorChange(html, result.data);
-      onContentChange?.({ bodyHtml: html, bodyText: result.data });
-      return true;
+      const refinedHtml = draftBodyToHtml(refinedText);
+      setEditorInitialContent(refinedHtml);
+      // Push new content into the form via handleEditorChange
+      form.handleEditorChange(refinedHtml, refinedText);
+      onContentChange?.({ bodyHtml: refinedHtml, bodyText: refinedText });
+      // Offer to save the critique as a memory for future drafts
+      const critiqueText = refineCritique;
+      memoryContentEditedRef.current = false;
+      setMemoryContent(critiqueText);
+      setMemoryScope("person");
+      setMemoryScopeValue(senderEmail);
+      setShowSaveMemory(true);
+
+      setMemorySaved(false);
+      setRefineCritique("");
+      // Asynchronously classify the scope using AI.
+      // Use a request counter to discard stale results if the user refines again quickly.
+      const requestId = ++classifyRequestRef.current;
+      setIsClassifyingMemory(true);
+      window.api.memory
+        .classify({
+          content: critiqueText,
+          senderEmail,
+          senderDomain,
+        })
+        .then(
+          (
+            result: IpcResponse<{ scope: MemoryScope; scopeValue: string | null; content: string }>,
+          ) => {
+            if (requestId !== classifyRequestRef.current) return; // stale
+            if (result.success && result.data) {
+              setMemoryScope(result.data.scope);
+              setMemoryScopeValue(result.data.scopeValue);
+              // Only overwrite content if the user hasn't edited it while classify was in flight
+              if (!memoryContentEditedRef.current) {
+                setMemoryContent(result.data.content);
+              }
+            }
+          },
+        )
+        .catch(() => {
+          // Classification failed — keep defaults
+        })
+        .finally(() => {
+          if (requestId === classifyRequestRef.current) {
+            setIsClassifyingMemory(false);
+          }
+        });
     } catch (err) {
-      form.setError(err instanceof Error ? err.message : "Couldn’t rewrite the reply");
-      return false;
+      form.setError(err instanceof Error ? err.message : "Failed to refine draft");
     } finally {
       setIsRefining(false);
     }
-  };
-
-  const handleRefine = async () => {
-    const critique = refineCritique;
-    if (!critique.trim() || !draftEmailId || !(await rewrite(draftEmailId, critique))) return;
-    // Offer to save the critique as a memory for future drafts
-    memoryContentEditedRef.current = false;
-    setMemoryContent(critique);
-    setMemoryScope("person");
-    setMemoryScopeValue(senderEmail);
-    setShowSaveMemory(true);
-    setMemorySaved(false);
-    setRefineCritique("");
-    // Asynchronously classify the scope using AI.
-    // Use a request counter to discard stale results if the user refines again quickly.
-    const requestId = ++classifyRequestRef.current;
-    setIsClassifyingMemory(true);
-    window.api.memory
-      .classify({ content: critique, senderEmail, senderDomain })
-      .then(
-        (
-          result: IpcResponse<{ scope: MemoryScope; scopeValue: string | null; content: string }>,
-        ) => {
-          if (requestId !== classifyRequestRef.current) return; // stale
-          if (result.success && result.data) {
-            setMemoryScope(result.data.scope);
-            setMemoryScopeValue(result.data.scopeValue);
-            // Only overwrite content if the user hasn't edited it while classify was in flight
-            if (!memoryContentEditedRef.current) {
-              setMemoryContent(result.data.content);
-            }
-          }
-        },
-      )
-      .catch(() => {
-        // Classification failed — keep defaults
-      })
-      .finally(() => {
-        if (requestId === classifyRequestRef.current) {
-          setIsClassifyingMemory(false);
-        }
-      });
-  };
+  }, [
+    refineCritique,
+    draftEmailId,
+    isRefining,
+    form.bodyHtml,
+    form.bodyText,
+    onContentChange,
+    form.setError,
+    form.handleEditorChange,
+    senderEmail,
+    senderDomain,
+  ]);
 
   const handleRevertRefine = useCallback(() => {
     if (!preRefineContent) return;
@@ -1864,21 +1516,12 @@ function InlineReply({
 
   const [showQuotedContent, setShowQuotedContent] = useState(false);
 
-  // Only a reply that was waiting here already can be new to the user
-  const { endRef, isUnread, markRead, showNextPart } = useUnreadReply(
-    isDocked && restoredDraft !== null && restoredDraft !== undefined,
-  );
-  const handleSendKey = useCallback(() => {
-    if (isUnread) showNextPart();
-    else void handleSend();
-  }, [isUnread, showNextPart, handleSend]);
-
   // Handle Cmd+Enter to send (capture phase to beat ProseMirror's Enter handler)
   useEffect(() => {
     const handleCmdEnter = (e: KeyboardEvent) => {
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
-        handleSendKey();
+        handleSend();
       }
     };
 
@@ -1887,30 +1530,7 @@ function InlineReply({
       container.addEventListener("keydown", handleCmdEnter, { capture: true });
       return () => container.removeEventListener("keydown", handleCmdEnter, { capture: true });
     }
-  }, [handleSendKey]);
-
-  // A docked reply is always on screen, so sending works without clicking into
-  // it. Anything open on top, or another field being typed in, comes first.
-  useEffect(() => {
-    if (!isDocked) return;
-    const handleCmdEnter = (e: KeyboardEvent) => {
-      if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || isInputFocused()) return;
-      const s = useAppStore.getState();
-      const isCovered =
-        document.querySelector('[aria-modal="true"]') !== null ||
-        s.showSettings ||
-        s.showSnoozeMenu ||
-        s.showMoveMenu ||
-        s.isSearchOpen ||
-        s.isCommandPaletteOpen ||
-        s.isAgentPaletteOpen;
-      if (isCovered || containerRef.current?.contains(document.activeElement)) return;
-      e.preventDefault();
-      handleSendKey();
-    };
-    window.addEventListener("keydown", handleCmdEnter);
-    return () => window.removeEventListener("keydown", handleCmdEnter);
-  }, [isDocked, handleSendKey]);
+  }, [handleSend]);
 
   // Handle Escape to blur (bubble phase so ProseMirror processes Escape first)
   useEffect(() => {
@@ -1940,7 +1560,7 @@ function InlineReply({
     const names = allRecipients.map((email) => {
       if (mergedNameMap) {
         const name = mergedNameMap.get(email.toLowerCase());
-        if (name) return firstName(name);
+        if (name) return extractFirstName(name);
       }
       return email;
     });
@@ -1948,359 +1568,6 @@ function InlineReply({
     if (names.length === 1) return names[0];
     return `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
   }, [form.to, form.cc, mergedNameMap, isForward]);
-
-  const addressFields = showAddressFields && (
-    <>
-      <div className="flex items-center">
-        <div className="flex-1 min-w-0">
-          <AddressInput
-            label="To"
-            value={form.to}
-            onChange={form.setTo}
-            placeholder="recipient@example.com"
-            autoFocus={isForward}
-            nameMap={mergedNameMap}
-            onSuggestionSelected={form.handleSuggestionSelected}
-            fieldId="to"
-            onChipDrop={(email, sourceField) => form.handleRecipientDrop("to", email, sourceField)}
-            onChipDragStart={handleRecipientDragStart}
-          />
-        </div>
-        <button
-          onClick={() => form.setShowCcBcc(!form.showCcBcc)}
-          className="ml-2 flex-shrink-0 p-1 exo-text-muted hover:text-[var(--exo-text-primary)] transition-colors"
-          title={form.showCcBcc ? "Hide Cc/Bcc/From" : "Show Cc/Bcc/From"}
-        >
-          <ChevronDown
-            className={`w-4 h-4 transition-transform ${form.showCcBcc ? "rotate-180" : ""}`}
-          />
-        </button>
-      </div>
-      {form.showCcBcc && (
-        <div>
-          <AddressInput
-            label="Cc"
-            value={form.cc}
-            onChange={form.setCc}
-            placeholder="cc@example.com"
-            nameMap={mergedNameMap}
-            onSuggestionSelected={form.handleSuggestionSelected}
-            fieldId="cc"
-            onChipDrop={(email, sourceField) => form.handleRecipientDrop("cc", email, sourceField)}
-            onChipDragStart={handleRecipientDragStart}
-          />
-          <AddressInput
-            label="Bcc"
-            value={form.bcc}
-            onChange={form.setBcc}
-            placeholder="bcc@example.com"
-            nameMap={mergedNameMap}
-            onSuggestionSelected={form.handleSuggestionSelected}
-            fieldId="bcc"
-            onChipDrop={(email, sourceField) => form.handleRecipientDrop("bcc", email, sourceField)}
-            onChipDragStart={handleRecipientDragStart}
-          />
-          <FromSelector
-            aliases={form.sendAsAliases}
-            selected={form.from}
-            onChange={form.setFrom}
-            fallbackDisplayName={form.accountDisplayName}
-            accountEmail={accountEmail}
-            alwaysShow={isUnifiedView}
-          />
-        </div>
-      )}
-    </>
-  );
-
-  const editor = (
-    <ComposeEditor
-      initialContent={editorInitialContent}
-      onChange={handleEditorChange}
-      placeholder={isForward ? "Add a message..." : "Write your reply..."}
-      autoFocus={!isForward && !restoredDraft?.skipAutoFocus}
-      onAddToCc={handleMentionAddToCc}
-      recipientEmail={form.to[0]}
-    />
-  );
-
-  // Toggled via Cmd+Shift+E
-  const refineBox = showRefineInput && draftEmailId && (
-    <div className="flex items-center gap-2 mt-4">
-      <input
-        ref={refineInputRef}
-        type="text"
-        value={refineCritique}
-        onChange={(e) => setRefineCritique(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.preventDefault();
-            e.stopPropagation();
-            setShowRefineInput(false);
-            return;
-          }
-          if (
-            e.key === "Enter" &&
-            !e.shiftKey &&
-            !e.metaKey &&
-            !e.ctrlKey &&
-            refineCritique.trim()
-          ) {
-            e.preventDefault();
-            e.stopPropagation();
-            handleRefine();
-          }
-        }}
-        placeholder="Refine with AI... e.g. 'make it shorter' or 'more formal'"
-        className="flex-1 px-3 py-1.5 border exo-border-subtle rounded text-sm exo-text-secondary bg-transparent focus:ring-1 focus:ring-[var(--exo-focus-ring)] focus:border-transparent"
-        disabled={isRefining}
-      />
-      <button
-        onClick={handleRefine}
-        disabled={isRefining || !refineCritique.trim()}
-        className="px-3 py-1.5 bg-[var(--exo-accent)] text-white text-sm font-medium rounded hover:bg-[var(--exo-accent-strong)] transition-colors disabled:opacity-50 flex items-center gap-1.5"
-      >
-        {isRefining ? (
-          <>
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            Refining...
-          </>
-        ) : (
-          "Refine"
-        )}
-      </button>
-      {preRefineContent && (
-        <button
-          onClick={handleRevertRefine}
-          className="px-3 py-1.5 text-sm exo-text-muted hover:text-[var(--exo-text-primary)] transition-colors"
-        >
-          Revert
-        </button>
-      )}
-    </div>
-  );
-
-  // Shown after a successful refinement
-  const memoryBox = showSaveMemory && (
-    <div className="mt-2 p-2.5 bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800/40 rounded text-sm">
-      {memorySaved ? (
-        <span className="text-purple-700 dark:text-purple-300 font-medium">Memory saved</span>
-      ) : (
-        <>
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-purple-700 dark:text-purple-300 font-medium">
-              Save as memory?
-            </span>
-            <button
-              onClick={() => {
-                if (memorySavedTimerRef.current) {
-                  clearTimeout(memorySavedTimerRef.current);
-                }
-                setShowSaveMemory(false);
-              }}
-              className="exo-text-muted hover:text-[var(--exo-text-primary)] text-xs"
-            >
-              dismiss
-            </button>
-          </div>
-          <input
-            type="text"
-            value={memoryContent}
-            onChange={(e) => {
-              memoryContentEditedRef.current = true;
-              setMemoryContent(e.target.value);
-            }}
-            onKeyDown={(e) => {
-              if (
-                e.key === "Enter" &&
-                memoryContent.trim() &&
-                !isClassifyingMemory &&
-                !isSavingMemory
-              ) {
-                e.preventDefault();
-                e.stopPropagation();
-                handleSaveMemory();
-              }
-            }}
-            className="w-full px-2 py-1 mb-1.5 border border-purple-200 dark:border-purple-700 rounded text-sm focus:ring-1 focus:ring-purple-400"
-            placeholder="Describe the preference to remember..."
-          />
-          <div className="flex items-center gap-2 flex-wrap">
-            {isClassifyingMemory ? (
-              <span className="text-xs text-purple-500 dark:text-purple-400 italic">
-                Classifying scope...
-              </span>
-            ) : (
-              <>
-                <span className="text-xs exo-text-muted">Apply to:</span>
-                {senderEmail && (
-                  <label className="flex items-center gap-1 text-xs exo-text-secondary cursor-pointer">
-                    <input
-                      type="radio"
-                      name="memory-scope"
-                      checked={memoryScope === "person"}
-                      onChange={() => {
-                        setMemoryScope("person");
-                        setMemoryScopeValue(senderEmail);
-                      }}
-                      className="w-3 h-3"
-                    />
-                    {senderEmail}
-                  </label>
-                )}
-                {senderDomain && (
-                  <label className="flex items-center gap-1 text-xs exo-text-secondary cursor-pointer">
-                    <input
-                      type="radio"
-                      name="memory-scope"
-                      checked={memoryScope === "domain"}
-                      onChange={() => {
-                        setMemoryScope("domain");
-                        setMemoryScopeValue(senderDomain);
-                      }}
-                      className="w-3 h-3"
-                    />
-                    @{senderDomain}
-                  </label>
-                )}
-                <label className="flex items-center gap-1 text-xs exo-text-secondary cursor-pointer">
-                  <input
-                    type="radio"
-                    name="memory-scope"
-                    checked={memoryScope === "category"}
-                    onChange={() => {
-                      setMemoryScope("category");
-                      setMemoryScopeValue(null);
-                    }}
-                    className="w-3 h-3"
-                  />
-                  Category
-                  {memoryScope === "category" && memoryScopeValue ? `: ${memoryScopeValue}` : ""}
-                </label>
-                <label className="flex items-center gap-1 text-xs exo-text-secondary cursor-pointer">
-                  <input
-                    type="radio"
-                    name="memory-scope"
-                    checked={memoryScope === "global"}
-                    onChange={() => {
-                      setMemoryScope("global");
-                      setMemoryScopeValue(null);
-                    }}
-                    className="w-3 h-3"
-                  />
-                  Everyone
-                </label>
-              </>
-            )}
-            <button
-              onClick={handleSaveMemory}
-              disabled={!memoryContent.trim() || isSavingMemory || isClassifyingMemory}
-              className="ml-auto px-2 py-0.5 bg-purple-600 dark:bg-purple-500 text-white text-xs font-medium rounded hover:bg-purple-700 dark:hover:bg-purple-600 disabled:opacity-50 transition-colors"
-            >
-              {isSavingMemory ? "Saving..." : "Save"}
-            </button>
-          </div>
-        </>
-      )}
-    </div>
-  );
-
-  if (isDocked) {
-    return (
-      <div ref={containerRef} className="inbox-reply" data-testid="inline-compose">
-        <div className="inbox-reply-page">
-          <div className="inbox-from">
-            <b>You</b>
-            {!showAddressFields ? (
-              <button
-                onClick={() => setShowAddressFields(true)}
-                title="Change who gets this"
-                data-testid="inline-reply-summary"
-              >
-                {isForward ? "forwarding to" : "to"} {summaryText}
-              </button>
-            ) : (
-              <span>{isForward ? "forwarding" : "replying"}</span>
-            )}
-            <div>
-              {showAddressFields && !form.showCcBcc && (
-                <button
-                  onClick={() => form.setShowCcBcc(true)}
-                  data-testid="inline-reply-cc-bcc-toggle"
-                >
-                  Cc and Bcc
-                </button>
-              )}
-              {showAddressFields && !isForward && (
-                <button onClick={() => setShowAddressFields(false)}>Hide addresses</button>
-              )}
-              <button onClick={onDiscardDraft ?? onCancel} data-testid="inline-compose-close">
-                Discard
-              </button>
-            </div>
-          </div>
-          {addressFields}
-          <div className="inbox-text" onFocusCapture={markRead}>
-            {editor}
-          </div>
-          {form.loadingForwardAttachments && (
-            <p className="inbox-aside" role="status">
-              Adding the files from the original…
-            </p>
-          )}
-          <FilesToSend files={form.composeAttachments} onRemove={form.handleRemoveAttachment} />
-          {replyInfo.quotedBody && (
-            <p className="inbox-aside">
-              <button onClick={() => setShowQuotedContent(!showQuotedContent)}>
-                {showQuotedContent ? "Hide the original" : "Show the original below this"}
-              </button>
-            </p>
-          )}
-          {showQuotedContent && replyInfo.quotedBody && (
-            <div
-              className="inbox-original"
-              dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(replyInfo.quotedBody) }}
-            />
-          )}
-          {requestToRemember && (
-            <RememberBox
-              key={requestToRemember}
-              request={requestToRemember}
-              senderEmail={senderEmail}
-              accountId={accountId}
-              emailId={replyToEmailId}
-              onClose={() => setRequestToRemember(null)}
-            />
-          )}
-          <div ref={endRef} />
-        </div>
-        <SendRow
-          label={isUnread ? "Read reply" : isForward ? "Forward" : "Send"}
-          error={form.error}
-          onSend={handleSendKey}
-          onScheduleSend={handleScheduleSend}
-          onPickFiles={form.handlePickFiles}
-          isSending={form.isSending}
-          isScheduling={form.isScheduling}
-          canSend={form.canSend}
-          canSchedule={!isUnread}
-          activeSignatureId={form.activeSignatureId}
-          onSignatureChange={form.setActiveSignatureId}
-          availableSignatures={form.availableSignatures}
-        >
-          {!isForward && (
-            <Rewrites
-              isRewriting={isRefining}
-              canRewrite={!!form.bodyText.trim()}
-              onRewrite={(request) => rewrite(replyToEmailId, request)}
-              onUndo={preRefineContent ? handleRevertRefine : undefined}
-              onOwnRequest={setRequestToRemember}
-            />
-          )}
-        </SendRow>
-      </div>
-    );
-  }
 
   return (
     <div
@@ -2365,43 +1632,293 @@ function InlineReply({
             </button>
           </div>
         </div>
-        {addressFields}
+        {showAddressFields && (
+          <>
+            <div className="flex items-center">
+              <div className="flex-1 min-w-0">
+                <AddressInput
+                  label="To"
+                  value={form.to}
+                  onChange={form.setTo}
+                  placeholder="recipient@example.com"
+                  autoFocus={isForward}
+                  nameMap={mergedNameMap}
+                  onSuggestionSelected={form.handleSuggestionSelected}
+                  fieldId="to"
+                  onChipDrop={(email, sourceField) =>
+                    form.handleRecipientDrop("to", email, sourceField)
+                  }
+                  onChipDragStart={handleRecipientDragStart}
+                />
+              </div>
+              <button
+                onClick={() => form.setShowCcBcc(!form.showCcBcc)}
+                className="ml-2 flex-shrink-0 p-1 exo-text-muted hover:text-[var(--exo-text-primary)] transition-colors"
+                title={form.showCcBcc ? "Hide Cc/Bcc/From" : "Show Cc/Bcc/From"}
+              >
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform ${form.showCcBcc ? "rotate-180" : ""}`}
+                />
+              </button>
+            </div>
+            {form.showCcBcc && (
+              <div>
+                <AddressInput
+                  label="Cc"
+                  value={form.cc}
+                  onChange={form.setCc}
+                  placeholder="cc@example.com"
+                  nameMap={mergedNameMap}
+                  onSuggestionSelected={form.handleSuggestionSelected}
+                  fieldId="cc"
+                  onChipDrop={(email, sourceField) =>
+                    form.handleRecipientDrop("cc", email, sourceField)
+                  }
+                  onChipDragStart={handleRecipientDragStart}
+                />
+                <AddressInput
+                  label="Bcc"
+                  value={form.bcc}
+                  onChange={form.setBcc}
+                  placeholder="bcc@example.com"
+                  nameMap={mergedNameMap}
+                  onSuggestionSelected={form.handleSuggestionSelected}
+                  fieldId="bcc"
+                  onChipDrop={(email, sourceField) =>
+                    form.handleRecipientDrop("bcc", email, sourceField)
+                  }
+                  onChipDragStart={handleRecipientDragStart}
+                />
+                <FromSelector
+                  aliases={form.sendAsAliases}
+                  selected={form.from}
+                  onChange={form.setFrom}
+                  fallbackDisplayName={form.accountDisplayName}
+                  accountEmail={accountEmail}
+                  alwaysShow={isUnifiedView}
+                />
+              </div>
+            )}
+          </>
+        )}
       </div>
       <div className="px-8 py-4">
-        <div>
-          {editor}
-          {/* Attachments */}
-          {form.loadingForwardAttachments && (
-            <p className="text-xs exo-text-muted mt-1">Loading forwarded attachments...</p>
-          )}
-          <ComposeAttachmentList
-            attachments={form.composeAttachments}
-            onRemove={form.handleRemoveAttachment}
-          />
-          {form.error && (
-            <p className="text-sm text-red-600 dark:text-red-400 mt-2">{form.error}</p>
-          )}
-          {/* Quoted original email — expandable via "..." button */}
-          {replyInfo.quotedBody && (
-            <div className="mt-1">
-              <button
-                onClick={() => setShowQuotedContent(!showQuotedContent)}
-                className="px-2 py-0.5 exo-text-muted hover:text-[var(--exo-text-primary)] hover:bg-[var(--exo-bg-surface-hover)] rounded text-sm transition-colors"
-                title={showQuotedContent ? "Hide original" : "Show original"}
-              >
-                ···
-              </button>
-              {showQuotedContent && (
-                <div
-                  className="mt-1 pl-3 border-l-2 exo-border-subtle text-sm exo-text-muted overflow-auto max-h-80"
-                  dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(replyInfo.quotedBody) }}
-                />
+        <ComposeEditor
+          initialContent={editorInitialContent}
+          onChange={handleEditorChange}
+          placeholder={isForward ? "Add a message..." : "Write your reply..."}
+          autoFocus={!isForward && !restoredDraft?.skipAutoFocus}
+          onAddToCc={handleMentionAddToCc}
+          recipientEmail={form.to[0]}
+        />
+        {/* Attachments */}
+        {form.loadingForwardAttachments && (
+          <p className="text-xs exo-text-muted mt-1">Loading forwarded attachments...</p>
+        )}
+        <ComposeAttachmentList
+          attachments={form.composeAttachments}
+          onRemove={form.handleRemoveAttachment}
+        />
+        {form.error && <p className="text-sm text-red-600 dark:text-red-400 mt-2">{form.error}</p>}
+        {/* Quoted original email — expandable via "..." button */}
+        {replyInfo.quotedBody && (
+          <div className="mt-1">
+            <button
+              onClick={() => setShowQuotedContent(!showQuotedContent)}
+              className="px-2 py-0.5 exo-text-muted hover:text-[var(--exo-text-primary)] hover:bg-[var(--exo-bg-surface-hover)] rounded text-sm transition-colors"
+              title={showQuotedContent ? "Hide original" : "Show original"}
+            >
+              ···
+            </button>
+            {showQuotedContent && (
+              <div
+                className="mt-1 pl-3 border-l-2 exo-border-subtle text-sm exo-text-muted overflow-auto max-h-80"
+                dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(replyInfo.quotedBody) }}
+              />
+            )}
+          </div>
+        )}
+        {/* AI Refine section — toggled via Cmd+Shift+E */}
+        {showRefineInput && draftEmailId && (
+          <div className="flex items-center gap-2 mt-4">
+            <input
+              ref={refineInputRef}
+              type="text"
+              value={refineCritique}
+              onChange={(e) => setRefineCritique(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setShowRefineInput(false);
+                  return;
+                }
+                if (
+                  e.key === "Enter" &&
+                  !e.shiftKey &&
+                  !e.metaKey &&
+                  !e.ctrlKey &&
+                  refineCritique.trim()
+                ) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  handleRefine();
+                }
+              }}
+              placeholder="Refine with AI... e.g. 'make it shorter' or 'more formal'"
+              className="flex-1 px-3 py-1.5 border exo-border-subtle rounded text-sm exo-text-secondary bg-transparent focus:ring-1 focus:ring-[var(--exo-focus-ring)] focus:border-transparent"
+              disabled={isRefining}
+            />
+            <button
+              onClick={handleRefine}
+              disabled={isRefining || !refineCritique.trim()}
+              className="px-3 py-1.5 bg-[var(--exo-accent)] text-white text-sm font-medium rounded hover:bg-[var(--exo-accent-strong)] transition-colors disabled:opacity-50 flex items-center gap-1.5"
+            >
+              {isRefining ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  Refining...
+                </>
+              ) : (
+                "Refine"
               )}
-            </div>
-          )}
-        </div>
-        {refineBox}
-        {memoryBox}
+            </button>
+            {preRefineContent && (
+              <button
+                onClick={handleRevertRefine}
+                className="px-3 py-1.5 text-sm exo-text-muted hover:text-[var(--exo-text-primary)] transition-colors"
+              >
+                Revert
+              </button>
+            )}
+          </div>
+        )}
+        {/* Save as Memory prompt — shown after a successful refinement */}
+        {showSaveMemory && (
+          <div className="mt-2 p-2.5 bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800/40 rounded text-sm">
+            {memorySaved ? (
+              <span className="text-purple-700 dark:text-purple-300 font-medium">Memory saved</span>
+            ) : (
+              <>
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-purple-700 dark:text-purple-300 font-medium">
+                    Save as memory?
+                  </span>
+                  <button
+                    onClick={() => {
+                      if (memorySavedTimerRef.current) {
+                        clearTimeout(memorySavedTimerRef.current);
+                      }
+                      setShowSaveMemory(false);
+                    }}
+                    className="exo-text-muted hover:text-[var(--exo-text-primary)] text-xs"
+                  >
+                    dismiss
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={memoryContent}
+                  onChange={(e) => {
+                    memoryContentEditedRef.current = true;
+                    setMemoryContent(e.target.value);
+                  }}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === "Enter" &&
+                      memoryContent.trim() &&
+                      !isClassifyingMemory &&
+                      !isSavingMemory
+                    ) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handleSaveMemory();
+                    }
+                  }}
+                  className="w-full px-2 py-1 mb-1.5 border border-purple-200 dark:border-purple-700 rounded text-sm focus:ring-1 focus:ring-purple-400"
+                  placeholder="Describe the preference to remember..."
+                />
+                <div className="flex items-center gap-2 flex-wrap">
+                  {isClassifyingMemory ? (
+                    <span className="text-xs text-purple-500 dark:text-purple-400 italic">
+                      Classifying scope...
+                    </span>
+                  ) : (
+                    <>
+                      <span className="text-xs exo-text-muted">Apply to:</span>
+                      {senderEmail && (
+                        <label className="flex items-center gap-1 text-xs exo-text-secondary cursor-pointer">
+                          <input
+                            type="radio"
+                            name="memory-scope"
+                            checked={memoryScope === "person"}
+                            onChange={() => {
+                              setMemoryScope("person");
+                              setMemoryScopeValue(senderEmail);
+                            }}
+                            className="w-3 h-3"
+                          />
+                          {senderEmail}
+                        </label>
+                      )}
+                      {senderDomain && (
+                        <label className="flex items-center gap-1 text-xs exo-text-secondary cursor-pointer">
+                          <input
+                            type="radio"
+                            name="memory-scope"
+                            checked={memoryScope === "domain"}
+                            onChange={() => {
+                              setMemoryScope("domain");
+                              setMemoryScopeValue(senderDomain);
+                            }}
+                            className="w-3 h-3"
+                          />
+                          @{senderDomain}
+                        </label>
+                      )}
+                      <label className="flex items-center gap-1 text-xs exo-text-secondary cursor-pointer">
+                        <input
+                          type="radio"
+                          name="memory-scope"
+                          checked={memoryScope === "category"}
+                          onChange={() => {
+                            setMemoryScope("category");
+                            setMemoryScopeValue(null);
+                          }}
+                          className="w-3 h-3"
+                        />
+                        Category
+                        {memoryScope === "category" && memoryScopeValue
+                          ? `: ${memoryScopeValue}`
+                          : ""}
+                      </label>
+                      <label className="flex items-center gap-1 text-xs exo-text-secondary cursor-pointer">
+                        <input
+                          type="radio"
+                          name="memory-scope"
+                          checked={memoryScope === "global"}
+                          onChange={() => {
+                            setMemoryScope("global");
+                            setMemoryScopeValue(null);
+                          }}
+                          className="w-3 h-3"
+                        />
+                        Everyone
+                      </label>
+                    </>
+                  )}
+                  <button
+                    onClick={handleSaveMemory}
+                    disabled={!memoryContent.trim() || isSavingMemory || isClassifyingMemory}
+                    className="ml-auto px-2 py-0.5 bg-purple-600 dark:bg-purple-500 text-white text-xs font-medium rounded hover:bg-purple-700 dark:hover:bg-purple-600 disabled:opacity-50 transition-colors"
+                  >
+                    {isSavingMemory ? "Saving..." : "Save"}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
         <div className="mt-2">
           <ComposeToolbar
             onSend={handleSend}
@@ -2452,7 +1969,6 @@ function NewEmailCompose({
     setComposeAccountId(initialAccountId);
   }, [initialAccountId]);
   const accountsListForCross = useAppStore((s) => s.accounts);
-  const isNewLook = useAppStore((s) => s.inboxDesign === "new");
 
   const form = useComposeForm({
     accountId,
@@ -2552,13 +2068,6 @@ function NewEmailCompose({
     }
   }, [handleSend]);
 
-  // Opening another email in the new look puts this one away as a draft
-  useEffect(() => {
-    const handleClose = () => onCancel(getFormState(), accountId);
-    window.addEventListener(CLOSE_COMPOSE_EVENT, handleClose);
-    return () => window.removeEventListener(CLOSE_COMPOSE_EVENT, handleClose);
-  }, [onCancel, getFormState, accountId]);
-
   // Handle Escape to cancel (bubble phase so ProseMirror processes Escape first)
   useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {
@@ -2574,158 +2083,6 @@ function NewEmailCompose({
       return () => container.removeEventListener("keydown", handleEscape);
     }
   }, [onCancel, getFormState]);
-
-  const toField = (
-    <AddressInput
-      label="To"
-      value={form.to}
-      onChange={form.setTo}
-      placeholder="recipient@example.com"
-      autoFocus
-      nameMap={form.nameMap}
-      onSuggestionSelected={form.handleSuggestionSelected}
-      onTab={() => {
-        if (form.showCcBcc) ccInputRef.current?.focus();
-        else subjectInputRef.current?.focus();
-      }}
-      fieldId="to"
-      onChipDrop={(email, sourceField) => form.handleRecipientDrop("to", email, sourceField)}
-      onChipDragStart={form.handleRecipientDragStart}
-    />
-  );
-
-  // From field — always visible in unified ("All Inboxes") mode so
-  // the user knows which account they're sending from without
-  // having to expand Cc/Bcc. In single-account mode, From stays
-  // inside the Cc/Bcc collapsible (only useful for switching
-  // between aliases of that single account).
-  const fromField = accountsListForCross.length > 1 && (
-    // Multi-account cross-account picker — picking a different-account
-    // alias re-routes the compose form to that account via
-    // setComposeAccountId; useComposeForm reacts to the new accountId
-    // and re-fetches that account's aliases. Form body/recipients/
-    // subject are preserved across the switch.
-    <CrossAccountFromSelector
-      accountId={accountId}
-      selected={form.from}
-      onChange={(nextAccountId, formatted) => {
-        if (nextAccountId !== accountId) {
-          setComposeAccountId(nextAccountId);
-        }
-        form.setFrom(formatted);
-      }}
-    />
-  );
-
-  // Collapsible Cc/Bcc fields (plus per-account From selector in
-  // single-account mode, where From hasn't already been rendered
-  // above).
-  const moreFields = form.showCcBcc && (
-    <>
-      <AddressInput
-        label="Cc"
-        value={form.cc}
-        onChange={form.setCc}
-        placeholder="cc@example.com"
-        nameMap={form.nameMap}
-        onSuggestionSelected={form.handleSuggestionSelected}
-        inputRef={ccInputRef}
-        onTab={() => bccInputRef.current?.focus()}
-        fieldId="cc"
-        onChipDrop={(email, sourceField) => form.handleRecipientDrop("cc", email, sourceField)}
-        onChipDragStart={form.handleRecipientDragStart}
-      />
-      <AddressInput
-        label="Bcc"
-        value={form.bcc}
-        onChange={form.setBcc}
-        placeholder="bcc@example.com"
-        nameMap={form.nameMap}
-        onSuggestionSelected={form.handleSuggestionSelected}
-        inputRef={bccInputRef}
-        onTab={() => subjectInputRef.current?.focus()}
-        fieldId="bcc"
-        onChipDrop={(email, sourceField) => form.handleRecipientDrop("bcc", email, sourceField)}
-        onChipDragStart={form.handleRecipientDragStart}
-      />
-      {accountsListForCross.length <= 1 && (
-        <FromSelector
-          aliases={form.sendAsAliases}
-          selected={form.from}
-          onChange={form.setFrom}
-          fallbackDisplayName={form.accountDisplayName}
-        />
-      )}
-    </>
-  );
-
-  const subjectProps = {
-    ref: subjectInputRef,
-    type: "text",
-    value: form.subject,
-    onChange: (e: React.ChangeEvent<HTMLInputElement>) => form.setSubject(e.target.value),
-    onKeyDown: (e: React.KeyboardEvent) => {
-      if (e.key === "Tab" && !e.shiftKey) {
-        e.preventDefault();
-        focusEditor();
-      }
-    },
-    placeholder: "Subject",
-  };
-
-  const editor = (
-    <ComposeEditor
-      initialContent={editorContent}
-      onChange={form.handleEditorChange}
-      placeholder="Write your message..."
-      onAddToCc={form.handleMentionAddToCc}
-      recipientEmail={form.to[0]}
-    />
-  );
-
-  if (isNewLook) {
-    return (
-      <div ref={containerRef} className="inbox-pane" role="region" aria-label="New email">
-        <div className="inbox-acts">
-          <button onClick={() => onCancel(getFormState(), accountId)}>
-            Save for later <kbd>Esc</kbd>
-          </button>
-          <button onClick={onDiscard ?? (() => onCancel(getFormState(), accountId))}>
-            Discard
-          </button>
-        </div>
-        <div className="inbox-read">
-          <div className="inbox-addresses">
-            <div>
-              {toField}
-              {!form.showCcBcc && (
-                <button onClick={() => form.setShowCcBcc(true)} data-testid="compose-cc-bcc-toggle">
-                  Cc and Bcc
-                </button>
-              )}
-            </div>
-            {fromField}
-            {moreFields}
-          </div>
-          <input {...subjectProps} className="inbox-subject" aria-label="Subject" />
-          <div className="inbox-text">{editor}</div>
-          <FilesToSend files={form.composeAttachments} onRemove={form.handleRemoveAttachment} />
-          <SendRow
-            error={form.error}
-            onSend={handleSend}
-            onScheduleSend={handleScheduleSend}
-            onPickFiles={form.handlePickFiles}
-            isSending={form.isSending}
-            isScheduling={form.isScheduling}
-            canSend={form.canSend}
-            activeSignatureId={form.activeSignatureId}
-            onSignatureChange={form.setActiveSignatureId}
-            availableSignatures={form.availableSignatures}
-          />
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div ref={containerRef} className="flex-1 flex flex-col exo-surface overflow-hidden">
@@ -2746,7 +2103,26 @@ function NewEmailCompose({
         <div className="max-w-3xl mx-auto px-4">
           {/* To field with expand chevron for Cc/Bcc/From */}
           <div className="flex items-center">
-            <div className="flex-1 min-w-0">{toField}</div>
+            <div className="flex-1 min-w-0">
+              <AddressInput
+                label="To"
+                value={form.to}
+                onChange={form.setTo}
+                placeholder="recipient@example.com"
+                autoFocus
+                nameMap={form.nameMap}
+                onSuggestionSelected={form.handleSuggestionSelected}
+                onTab={() => {
+                  if (form.showCcBcc) ccInputRef.current?.focus();
+                  else subjectInputRef.current?.focus();
+                }}
+                fieldId="to"
+                onChipDrop={(email, sourceField) =>
+                  form.handleRecipientDrop("to", email, sourceField)
+                }
+                onChipDragStart={form.handleRecipientDragStart}
+              />
+            </div>
             <button
               onClick={() => form.setShowCcBcc(!form.showCcBcc)}
               className="ml-2 flex-shrink-0 p-1 exo-text-muted hover:text-[var(--exo-text-primary)] transition-colors"
@@ -2767,23 +2143,106 @@ function NewEmailCompose({
             </button>
           </div>
 
-          {fromField}
+          {/* From field — always visible in unified ("All Inboxes") mode so
+              the user knows which account they're sending from without
+              having to expand Cc/Bcc. In single-account mode, From stays
+              inside the Cc/Bcc collapsible (only useful for switching
+              between aliases of that single account). */}
+          {accountsListForCross.length > 1 && (
+            // Multi-account cross-account picker — picking a different-account
+            // alias re-routes the compose form to that account via
+            // setComposeAccountId; useComposeForm reacts to the new accountId
+            // and re-fetches that account's aliases. Form body/recipients/
+            // subject are preserved across the switch.
+            <CrossAccountFromSelector
+              accountId={accountId}
+              selected={form.from}
+              onChange={(nextAccountId, formatted) => {
+                if (nextAccountId !== accountId) {
+                  setComposeAccountId(nextAccountId);
+                }
+                form.setFrom(formatted);
+              }}
+            />
+          )}
 
-          {moreFields}
+          {/* Collapsible Cc/Bcc fields (plus per-account From selector in
+              single-account mode, where From hasn't already been rendered
+              above). */}
+          {form.showCcBcc && (
+            <>
+              <AddressInput
+                label="Cc"
+                value={form.cc}
+                onChange={form.setCc}
+                placeholder="cc@example.com"
+                nameMap={form.nameMap}
+                onSuggestionSelected={form.handleSuggestionSelected}
+                inputRef={ccInputRef}
+                onTab={() => bccInputRef.current?.focus()}
+                fieldId="cc"
+                onChipDrop={(email, sourceField) =>
+                  form.handleRecipientDrop("cc", email, sourceField)
+                }
+                onChipDragStart={form.handleRecipientDragStart}
+              />
+              <AddressInput
+                label="Bcc"
+                value={form.bcc}
+                onChange={form.setBcc}
+                placeholder="bcc@example.com"
+                nameMap={form.nameMap}
+                onSuggestionSelected={form.handleSuggestionSelected}
+                inputRef={bccInputRef}
+                onTab={() => subjectInputRef.current?.focus()}
+                fieldId="bcc"
+                onChipDrop={(email, sourceField) =>
+                  form.handleRecipientDrop("bcc", email, sourceField)
+                }
+                onChipDragStart={form.handleRecipientDragStart}
+              />
+              {accountsListForCross.length <= 1 && (
+                <FromSelector
+                  aliases={form.sendAsAliases}
+                  selected={form.from}
+                  onChange={form.setFrom}
+                  fallbackDisplayName={form.accountDisplayName}
+                />
+              )}
+            </>
+          )}
 
           <div className="flex items-baseline gap-2 py-1.5">
             <label className="w-10 text-sm exo-text-secondary flex-shrink-0 exo-micro-label">
               Subject
             </label>
             <input
-              {...subjectProps}
+              ref={subjectInputRef}
+              type="text"
+              value={form.subject}
+              onChange={(e) => form.setSubject(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Tab" && !e.shiftKey) {
+                  e.preventDefault();
+                  focusEditor();
+                }
+              }}
+              placeholder="Subject"
               className="flex-1 outline-none border-none text-sm text-[var(--exo-text-primary)] placeholder-[var(--exo-text-muted)] bg-transparent"
               style={{ outline: "none", boxShadow: "none" }}
             />
           </div>
 
           {/* Body editor */}
-          <div className="pt-3">{editor}</div>
+          <div className="pt-3">
+            <ComposeEditor
+              initialContent={editorContent}
+              onChange={form.handleEditorChange}
+              placeholder="Write your message..."
+              onAddToCc={form.handleMentionAddToCc}
+              recipientEmail={form.to[0]}
+            />
+          </div>
 
           {/* Attachments */}
           <ComposeAttachmentList
@@ -2914,7 +2373,6 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
     setSelectedThreadId: _setSelectedThreadId,
     updateEmail,
     addEmails,
-    removeSearchResult,
     removeEmailsAndAdvance,
     markThreadAsRead,
     setViewMode,
@@ -2941,16 +2399,7 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
   const focusedThreadEmailId = useAppStore((s) => s.focusedThreadEmailId);
   const setFocusedThreadEmailId = useAppStore((s) => s.setFocusedThreadEmailId);
 
-  const isNewLook = useAppStore((s) => s.inboxDesign === "new");
-  const isSearching = useAppStore((s) => s.activeSearchQuery !== null);
-  const openThread = useAppStore(selectOpenThread);
-  const keyEmails = useAppStore((s) =>
-    s.inboxDesign === "new" ? selectInbox(s).keyEmails : undefined,
-  );
-  const ask = keyEmails && askIn(openThread, keyEmails);
-  const currentThreads = useAppStore(
-    isNewLook && isSearching ? selectSearchThreads : selectAdvanceThreads,
-  );
+  const { threads: currentThreads } = useSplitFilteredThreads();
 
   // Use a ref so thread-switch expansion updates are synchronous (no re-render).
   // The counter state is only bumped by user-driven toggles.
@@ -2986,7 +2435,6 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const pendingScrollTargetRef = useRef<string | null>(null);
-  const [unfoldedThreadId, setUnfoldedThreadId] = useState<string | null>(null);
   const postSendScrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Anchor ref: tracks the expanded email's position in scrollable content so we can
   // compensate when new messages are inserted above (e.g. fullThreadEmails loading).
@@ -3392,29 +2840,7 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
       const isRich = isHtmlContent(strippedBody) && hasRichBackground(strippedBody);
       const useLightMode = !isDark || isRich;
 
-      if (!keyEmails) {
-        cancels.push(
-          emailBodyCache.precompute(targetEmail.id, strippedBody, {
-            useLightMode,
-            allowRemoteImages: false,
-          }),
-        );
-        continue;
-      }
-      // The same id and look ThreadMessage will ask for
-      const { newContent, hasQuotedContent } = splitQuotedContent(strippedBody);
-      const sender = getSenderIdentity(targetEmail).email.toLowerCase();
-      cancels.push(
-        emailBodyCache.precompute(
-          hasQuotedContent ? `${targetEmail.id}:trimmed` : targetEmail.id,
-          newContent,
-          {
-            useLightMode,
-            allowRemoteImages: getTrustedRemoteImageSender(sender),
-            newLook: { isDarkWindow: isDark, ask: askIn(nextThread, keyEmails) },
-          },
-        ),
-      );
+      cancels.push(emailBodyCache.precompute(targetEmail.id, strippedBody, useLightMode));
     }
 
     return () => {
@@ -3480,9 +2906,7 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
     const container = scrollContainerRef.current;
     const el = container?.querySelector(`[data-email-id="${targetId}"]`);
     if (el && container) {
-      // The new look folds earlier messages away instead, so the subject and what
-      // the sender needs are the first thing on screen.
-      if (!isNewLook && !isReadableFromTop(container, el)) {
+      if (!isReadableFromTop(container, el)) {
         el.scrollIntoView({ behavior: "instant", block: "start" });
       }
       // Record anchor so we can preserve position when the full thread loads
@@ -3634,7 +3058,6 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
     closeCompose,
     setInlineReplyOpen,
     selectedThreadId,
-    savePendingDraft,
   ]);
 
   // Safety net: if we're in full view with no valid email and no compose open,
@@ -3652,7 +3075,7 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
         // to a search result or archived email).
         if (isFetchingFallbackEmailRef.current) return;
         const s = useAppStore.getState();
-        if (selectViewMode(s) === "full" && !s.composeState?.isOpen) {
+        if (s.viewMode === "full" && !s.composeState?.isOpen) {
           // Check both: selectedEmailId is null, OR the email no longer
           // exists in the store. The latter catches cases where an email was
           // removed (by sync, setEmails, removeEmails, etc.) but
@@ -3730,9 +3153,6 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
     setInlineReplyToEmailId(null);
     setRestoredDraft(null);
     setInlineReplyOpen(false);
-    if (isNewLook && !isSearching && selectedThreadId) {
-      openNextThread(currentThreads, selectedThreadId);
-    }
     // Also trigger sync to ensure we have the canonical version
     if (threadAccountId) {
       window.api.sync.now(threadAccountId);
@@ -3899,6 +3319,12 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
     }
   };
 
+  // Decode HTML entities (Gmail API returns subjects with entities like &#39;)
+  const decodeHtmlEntities = (text: string): string => {
+    const textarea = document.createElement("textarea");
+    textarea.innerHTML = text;
+    return textarea.value;
+  };
   const oldestEmail = threadEmails[0] || latestEmail;
   // Strip Re: if the oldest email is a reply (has inReplyTo, or subject starts
   // with Re: for pre-backfill data). Fwd: is never stripped — a forward IS
@@ -3908,6 +3334,21 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
       ? oldestEmail.subject.replace(/^(Re:\s*)+/i, "")
       : oldestEmail.subject,
   );
+  const senderIdentity = getSenderIdentity(latestEmail);
+  const capsule = classifyEmailCapsule({
+    threadEmails,
+    latestEmail,
+    sender: senderIdentity,
+    unsubscribeUrl,
+    trackingCount: trackingNumbers.length,
+  });
+  const keyDetails = detectKeyDetails(
+    threadEmails,
+    trackingNumbers,
+    capsule.mode,
+    capsule.contextCards,
+  );
+
   const handleBackToSplit = () => {
     useAppStore.setState({
       viewMode: "split",
@@ -3931,29 +3372,28 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
     openCompose("forward", focusedThreadEmailId ?? replyTargetEmailId ?? latestEmail.id);
   };
 
-  // Atomically remove from UI and advance to next thread in one render
-  const removeAndAdvance = () => {
-    const emailIds = threadEmails.map((e) => e.id);
-    const currentIndex = currentThreads.findIndex((t) => t.threadId === selectedThreadId);
-    const remainingThreads = currentThreads.filter((t) => t.threadId !== selectedThreadId);
-    const nextIndex = Math.min(Math.max(currentIndex, 0), remainingThreads.length - 1);
-    const nextThread = remainingThreads[nextIndex];
-    if (isNewLook && isSearching) {
-      for (const id of emailIds) removeSearchResult(id);
-      if (nextThread) addEmails(nextThread.emails);
-    }
-    if (nextThread) markThreadAsRead(nextThread.threadId);
-    removeEmailsAndAdvance(
-      emailIds,
-      nextThread?.threadId ?? null,
-      nextThread?.latestEmail.id ?? null,
-    );
-    if (!nextThread && isFullView) setViewMode("split");
-  };
-
   const handleArchive = () => {
     if (!threadAccountId || !selectedThreadId) return;
-    removeAndAdvance();
+    const emailIds = threadEmails.map((e) => e.id);
+
+    // Find next thread before removing
+    const currentIndex = currentThreads.findIndex((t) => t.threadId === selectedThreadId);
+    const remainingThreads = currentThreads.filter((t) => t.threadId !== selectedThreadId);
+
+    // Atomically remove from UI and advance to next thread in one render
+    if (remainingThreads.length > 0) {
+      const nextIndex = Math.min(Math.max(currentIndex, 0), remainingThreads.length - 1);
+      const nextThread = remainingThreads[nextIndex];
+      if (nextThread) markThreadAsRead(nextThread.threadId);
+      removeEmailsAndAdvance(
+        emailIds,
+        nextThread?.threadId ?? null,
+        nextThread?.latestEmail.id ?? null,
+      );
+    } else {
+      removeEmailsAndAdvance(emailIds, null, null);
+      if (isFullView) setViewMode("split");
+    }
 
     // Queue the action with undo support (actual IPC call happens after delay)
     addUndoAction({
@@ -3969,7 +3409,26 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
 
   const handleTrash = () => {
     if (!threadAccountId || !selectedThreadId) return;
-    removeAndAdvance();
+    const emailIds = threadEmails.map((e) => e.id);
+
+    // Find next thread before removing (same auto-advance as archive)
+    const currentIndex = currentThreads.findIndex((t) => t.threadId === selectedThreadId);
+    const remainingThreads = currentThreads.filter((t) => t.threadId !== selectedThreadId);
+
+    // Atomically remove from UI and advance to next thread in one render
+    if (remainingThreads.length > 0) {
+      const nextIndex = Math.min(Math.max(currentIndex, 0), remainingThreads.length - 1);
+      const nextThread = remainingThreads[nextIndex];
+      if (nextThread) markThreadAsRead(nextThread.threadId);
+      removeEmailsAndAdvance(
+        emailIds,
+        nextThread?.threadId ?? null,
+        nextThread?.latestEmail.id ?? null,
+      );
+    } else {
+      removeEmailsAndAdvance(emailIds, null, null);
+      if (isFullView) setViewMode("split");
+    }
 
     // Queue the action with undo support
     addUndoAction({
@@ -3992,7 +3451,25 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
     const senderEmail = rawSenderEmail.trim().toLowerCase();
     if (!senderEmail.includes("@")) return;
 
-    removeAndAdvance();
+    const emailIds = threadEmails.map((e) => e.id);
+
+    // Auto-advance: same flow as handleArchive.
+    const currentIndex = currentThreads.findIndex((t) => t.threadId === selectedThreadId);
+    const remainingThreads = currentThreads.filter((t) => t.threadId !== selectedThreadId);
+    if (remainingThreads.length > 0) {
+      const nextIndex = Math.min(Math.max(currentIndex, 0), remainingThreads.length - 1);
+      const nextThread = remainingThreads[nextIndex];
+      if (nextThread) markThreadAsRead(nextThread.threadId);
+      removeEmailsAndAdvance(
+        emailIds,
+        nextThread?.threadId ?? null,
+        nextThread?.latestEmail.id ?? null,
+      );
+    } else {
+      removeEmailsAndAdvance(emailIds, null, null);
+      if (isFullView) setViewMode("split");
+    }
+
     addUndoAction({
       id: `block-${senderEmail}-${Date.now()}`,
       type: "block",
@@ -4024,11 +3501,7 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
         previousLabels,
       });
     }
-    if (isNewLook) {
-      useAppStore.setState({ selectedThreadId: null, selectedEmailId: null });
-    } else {
-      setSelectedEmailId(null);
-    }
+    setSelectedEmailId(null);
     if (isFullView) setViewMode("split");
   };
 
@@ -4071,170 +3544,6 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
       });
     }
   };
-
-  const replyEditor = isLoadingReplyInfo ? (
-    isNewLook ? (
-      <footer className="inbox-send" aria-busy="true" />
-    ) : (
-      <div className="py-4 text-sm exo-text-muted">Loading...</div>
-    )
-  ) : inlineReplyInfo &&
-    inlineReplyToEmailId &&
-    threadAccountId &&
-    currentUserEmail &&
-    inlineComposeMode ? (
-    <InlineReply
-      key={`${inlineComposeMode}-${inlineReplyToEmailId}`}
-      replyInfo={inlineReplyInfo}
-      accountId={threadAccountId}
-      accountEmail={currentUserEmail}
-      composeMode={inlineComposeMode}
-      replyToEmailId={inlineReplyToEmailId}
-      onSend={handleInlineReplySent}
-      onCancel={handleInlineReplyCancel}
-      onContentChange={(content) => {
-        inlineReplyContentRef.current = {
-          ...inlineReplyContentRef.current,
-          ...content,
-        };
-      }}
-      onToChange={(to) => {
-        if (inlineReplyContentRef.current) {
-          inlineReplyContentRef.current.to = to;
-        } else {
-          inlineReplyContentRef.current = { bodyHtml: "", bodyText: "", to };
-        }
-      }}
-      onCcChange={(cc) => {
-        if (inlineReplyContentRef.current) {
-          inlineReplyContentRef.current.cc = cc;
-        } else {
-          inlineReplyContentRef.current = { bodyHtml: "", bodyText: "", cc };
-        }
-      }}
-      onBccChange={(bcc) => {
-        if (inlineReplyContentRef.current) {
-          inlineReplyContentRef.current.bcc = bcc;
-        } else {
-          inlineReplyContentRef.current = { bodyHtml: "", bodyText: "", bcc };
-        }
-      }}
-      restoredDraft={restoredDraft}
-      draftEmailId={
-        draftEmail?.draft && draftEmail.draft.status !== "edited" ? draftEmail.id : undefined
-      }
-      watchedDraftEmailId={draftEmail?.id}
-      onDiscardDraft={handleDiscardDraft}
-      nameMap={nameMap}
-      isDocked={isNewLook}
-    />
-  ) : null;
-
-  const renderMessage = (email: DashboardEmail) => (
-    <ThreadMessage
-      email={email}
-      isExpanded={expandedMessagesRef.current.has(email.id)}
-      isFocused={focusedThreadEmailId === email.id}
-      onToggle={() => toggleMessage(email.id)}
-      onReply={() => openCompose("reply", email.id)}
-      onReplyAll={() => openCompose("reply-all", email.id)}
-      onForward={() => openCompose("forward", email.id)}
-      onBlockSender={handleBlockSender}
-      currentUserEmail={currentUserEmail}
-      accountId={threadAccountId ?? undefined}
-      threadEmails={threadEmails}
-      onPreviewAttachment={(attachment, data) => setPreviewAttachment({ attachment, data })}
-      newLook={isNewLook ? { ask: email.id === replyTargetEmailId ? ask : undefined } : undefined}
-    />
-  );
-
-  if (isNewLook) {
-    const snoozeInfo = snoozedThreads.get(latestEmail.threadId);
-    const lastSender = getSenderIdentity(
-      threadEmails.find((e) => e.id === replyTargetEmailId) ?? latestEmail,
-    );
-    const canBlock =
-      lastSender.email.includes("@") &&
-      lastSender.email.toLowerCase() !== currentUserEmail?.toLowerCase();
-    // Everything before the first message being read, unless it's a single one
-    const firstOpen = threadEmails.findIndex((e) => expandedMessagesRef.current.has(e.id));
-    const foldedCount = unfoldedThreadId === latestEmail.threadId || firstOpen < 2 ? 0 : firstOpen;
-    const moreActions: ReadingAction[] = [
-      { label: "Reply to one person", shortcut: "⇧R", run: handleOpenReply },
-      { label: "Reply to everyone", shortcut: "R", run: handleOpenReplyAll },
-      { label: "Forward", shortcut: "F", run: handleOpenForward },
-      { label: isStarred ? "Unstar" : "Star", shortcut: "S", run: handleToggleStar },
-      { label: "Mark as unread", shortcut: "U", run: handleMarkUnread },
-      ...(unsubscribeUrl
-        ? [{ label: "Unsubscribe", run: () => window.open(unsubscribeUrl, "_blank") }]
-        : []),
-      ...(canBlock
-        ? [
-            {
-              label: `Block ${lastSender.name}`,
-              run: () => handleBlockSender(lastSender.email),
-              danger: true,
-            },
-          ]
-        : []),
-      { label: "Delete", shortcut: "#", run: handleTrash, danger: true },
-    ];
-    return (
-      <>
-        <ReadingPane
-          subject={cleanSubject}
-          thread={openThread}
-          notes={
-            (snoozeInfo || trackingNumbers.length > 0) && (
-              <p className="inbox-aside">
-                {snoozeInfo && <>Snoozed until {formatSnoozeTime(snoozeInfo.snoozeUntil)} </>}
-                {trackingNumbers.map((t) => (
-                  <button key={t.trackingNumber} onClick={() => window.open(t.url, "_blank")}>
-                    Track with {t.carrier}
-                  </button>
-                ))}
-              </p>
-            )
-          }
-          scrollRef={scrollContainerRef}
-          earlierCount={foldedCount}
-          onShowEarlier={() => setUnfoldedThreadId(latestEmail.threadId)}
-          messages={threadEmails.slice(foldedCount).map((email) => (
-            <div key={email.id} data-email-id={email.id}>
-              {renderMessage(email)}
-            </div>
-          ))}
-          reply={replyEditor}
-          moreActions={moreActions}
-          onArchive={handleArchive}
-          onReply={handleOpenReplyAll}
-          onForward={handleOpenForward}
-        />
-        {previewAttachment && (
-          <AttachmentPreviewModal
-            attachment={previewAttachment.attachment}
-            data={previewAttachment.data}
-            onClose={() => setPreviewAttachment(null)}
-          />
-        )}
-      </>
-    );
-  }
-
-  const senderIdentity = getSenderIdentity(latestEmail);
-  const capsule = classifyEmailCapsule({
-    threadEmails,
-    latestEmail,
-    sender: senderIdentity,
-    unsubscribeUrl,
-    trackingCount: trackingNumbers.length,
-  });
-  const keyDetails = detectKeyDetails(
-    threadEmails,
-    trackingNumbers,
-    capsule.mode,
-    capsule.contextCards,
-  );
 
   return (
     <div className="flex-1 flex flex-col exo-capsule-shell overflow-hidden">
@@ -4466,11 +3775,81 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
           <div className="space-y-4">
             {threadEmails.map((email) => (
               <div key={email.id} data-email-id={email.id} className="exo-capsule-message">
-                {renderMessage(email)}
-                {/* Right below the email being replied to. When undo-send replaces an
-                  optimistic email ID, UndoSendToast atomically updates inlineReplyToEmailId
-                  in the store so this condition keeps matching. */}
-                {inlineReplyToEmailId === email.id && replyEditor}
+                <ThreadMessage
+                  email={email}
+                  isExpanded={expandedMessagesRef.current.has(email.id)}
+                  isFocused={focusedThreadEmailId === email.id}
+                  onToggle={() => toggleMessage(email.id)}
+                  onReply={() => openCompose("reply", email.id)}
+                  onReplyAll={() => openCompose("reply-all", email.id)}
+                  onForward={() => openCompose("forward", email.id)}
+                  onBlockSender={handleBlockSender}
+                  currentUserEmail={currentUserEmail}
+                  accountId={threadAccountId ?? undefined}
+                  threadEmails={threadEmails}
+                  onPreviewAttachment={(attachment, data) =>
+                    setPreviewAttachment({ attachment, data })
+                  }
+                />
+                {/* Loading indicator for inline reply — stays inside map for positioning */}
+                {inlineReplyToEmailId === email.id && isLoadingReplyInfo && (
+                  <div className="py-4 text-sm exo-text-muted">Loading...</div>
+                )}
+                {/* Inline reply/forward — rendered inside the map right below the email being replied to.
+                  When undo-send replaces an optimistic email ID, UndoSendToast atomically updates
+                  inlineReplyToEmailId in the store so this condition keeps matching. */}
+                {inlineReplyToEmailId === email.id &&
+                  inlineReplyInfo &&
+                  threadAccountId &&
+                  currentUserEmail &&
+                  inlineComposeMode && (
+                    <InlineReply
+                      key={`${inlineComposeMode}-${inlineReplyToEmailId}`}
+                      replyInfo={inlineReplyInfo}
+                      accountId={threadAccountId}
+                      accountEmail={currentUserEmail}
+                      composeMode={inlineComposeMode}
+                      replyToEmailId={inlineReplyToEmailId}
+                      onSend={handleInlineReplySent}
+                      onCancel={handleInlineReplyCancel}
+                      onContentChange={(content) => {
+                        inlineReplyContentRef.current = {
+                          ...inlineReplyContentRef.current,
+                          ...content,
+                        };
+                      }}
+                      onToChange={(to) => {
+                        if (inlineReplyContentRef.current) {
+                          inlineReplyContentRef.current.to = to;
+                        } else {
+                          inlineReplyContentRef.current = { bodyHtml: "", bodyText: "", to };
+                        }
+                      }}
+                      onCcChange={(cc) => {
+                        if (inlineReplyContentRef.current) {
+                          inlineReplyContentRef.current.cc = cc;
+                        } else {
+                          inlineReplyContentRef.current = { bodyHtml: "", bodyText: "", cc };
+                        }
+                      }}
+                      onBccChange={(bcc) => {
+                        if (inlineReplyContentRef.current) {
+                          inlineReplyContentRef.current.bcc = bcc;
+                        } else {
+                          inlineReplyContentRef.current = { bodyHtml: "", bodyText: "", bcc };
+                        }
+                      }}
+                      restoredDraft={restoredDraft}
+                      draftEmailId={
+                        draftEmail?.draft && draftEmail.draft.status !== "edited"
+                          ? draftEmail.id
+                          : undefined
+                      }
+                      watchedDraftEmailId={draftEmail?.id}
+                      onDiscardDraft={handleDiscardDraft}
+                      nameMap={nameMap}
+                    />
+                  )}
               </div>
             ))}
           </div>

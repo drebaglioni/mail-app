@@ -35,6 +35,8 @@ interface ComposeEditorProps {
   placeholder?: string;
   className?: string;
   autoFocus?: boolean;
+  /** Where on screen the caret goes once the editor is there. */
+  caretAt?: { left: number; top: number };
   /** Called when a contact is selected via @mention or +mention in the body */
   onAddToCc?: (email: string, name?: string) => void;
   /** Recipient email for snippet variable resolution */
@@ -307,6 +309,7 @@ export function ComposeEditor({
   placeholder = "Write your message...",
   className = "",
   autoFocus = false,
+  caretAt,
   onAddToCc,
   recipientEmail,
 }: ComposeEditorProps) {
@@ -461,6 +464,12 @@ export function ComposeEditor({
       editor.commands.setContent(initialContent);
     }
   }, [initialContent, editor]);
+
+  useEffect(() => {
+    if (!editor || !caretAt) return;
+    editor.commands.focus(editor.view.posAtCoords(caretAt)?.pos ?? "end");
+    // Once: after that the caret is the user's
+  }, [editor]);
 
   return (
     <div className={className}>

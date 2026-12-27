@@ -1,97 +1,56 @@
 /*
- * The inbox in the new look. Colors, sizes and the highlighter itself come from
- * theme.css. Controls are plain words, and the space around them does the work
- * that boxes and lines would otherwise do.
+ * The inbox of the new look: a black list, and a page for whatever is open.
+ * On the page everything is a label and a text, whether that is an email, the
+ * reply to it, a field or a setting. Colors and sizes come from theme.css.
  */
-.inbox-bar,
-.inbox-find,
 .inbox {
-  --gutter: 48px;
-  --measure: 640px;
+  display: grid;
+  flex: 1;
+  grid-template-columns: clamp(340px, 38vw, 520px) minmax(0, 1fr);
+  min-height: 0;
+  background: var(--bg);
 }
-
-/* Words you can click. The hover shape hangs outside, so words still line up. */
-:is(
-    .inbox-tools,
-    .inbox-acts,
-    .inbox-send,
-    .inbox-from > div,
-    .inbox-say,
-    .inbox-files,
-    .inbox-box-actions,
-    .inbox-box-head,
-    .inbox-which
-  )
-  button {
-  margin: 0 -8px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  white-space: nowrap;
+.inbox button {
   cursor: default;
 }
-:is(
-    .inbox-tools,
-    .inbox-acts,
-    .inbox-send,
-    .inbox-from > div,
-    .inbox-say,
-    .inbox-files,
-    .inbox-box-actions,
-    .inbox-box-head,
-    .inbox-which
-  )
-  button:is(:hover, [aria-expanded="true"]):not(:disabled, .inbox-primary) {
-  background: var(--sel);
+:is(.inbox, .inbox-box, .inbox-menu) button:disabled {
+  opacity: 0.4;
 }
-:is(.inbox-bar, .inbox, .inbox-box, .inbox-menu) :is(kbd, button:disabled) {
-  color: var(--soft);
-}
-:is(.inbox-bar, .inbox, .inbox-box) :is([role="alert"], [data-danger="true"]) {
-  color: rgb(220 38 38);
-}
-.dark :is(.inbox-bar, .inbox, .inbox-box) :is([role="alert"], [data-danger="true"]) {
-  color: rgb(248 113 113);
+/* Words have no padding of their own for the ring to sit in */
+:is(.inbox-tabs, .inbox-foot, .inbox-messages, .inbox-dock, .inbox-label) button:focus-visible {
+  outline-offset: 4px;
 }
 
-/* The button that carries the screen's main action */
-:is(.inbox, .inbox-box) button.inbox-primary {
-  margin: 0;
-  padding: 9px 16px;
-  border-radius: 8px;
-  background: var(--ink);
-  color: var(--bg);
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: default;
-}
-:is(.inbox, .inbox-box) button.inbox-primary:hover {
-  background: rgb(var(--tone-700));
-}
-.inbox button.inbox-primary kbd {
-  margin-left: 4px;
-  color: inherit;
-  font-weight: 400;
-  opacity: 0.6;
-}
-:is(.inbox, .inbox-box) button.inbox-primary:disabled {
-  background: var(--sel);
-  color: var(--soft);
+/* ---- The list ---- */
+
+/* Black in both themes, and in it only the open row belongs to the page */
+.inbox-list {
+  --bg: #000;
+  --ink: #fff;
+  --soft: #8c8c8c;
+  --line: #333;
+  --hover: #1c1c1c;
+  --danger: #ff6f61;
+  --side: 20px;
+  --name: 112px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+  color: var(--ink);
 }
 
-/* Top bar. It doubles as the title bar, so the left end stays clear of the window buttons. */
-.inbox-bar {
+/* Starts where the second column does, which also clears the window's buttons */
+.inbox-tabs {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 28px;
-  height: 52px;
-  padding: 0 24px 0 100px;
-}
-.inbox-tabs {
-  display: flex;
-  align-items: center;
   gap: 20px;
-  min-width: 0;
+  height: 48px;
+  padding: 0 var(--side) 0 calc(var(--side) + var(--name) + 16px);
+  color: var(--soft);
+  white-space: nowrap;
 }
 .inbox-tabs > div {
   display: flex;
@@ -100,1019 +59,811 @@
   overflow-x: auto;
   scrollbar-width: none;
 }
+.inbox-tabs :is(button, input) {
+  -webkit-app-region: no-drag;
+}
 .inbox-tabs button {
   flex: none;
-  padding: 6px 0;
-  color: var(--soft);
-  white-space: nowrap;
-  cursor: default;
+  padding: 4px 0;
 }
-.inbox-tabs button:is(:hover, [aria-current="true"]) {
+.inbox-tabs button > span {
+  margin-left: 4px;
+}
+.inbox-tabs :is(button:hover, [aria-current="true"] b) {
   color: var(--ink);
 }
-.inbox-tabs b {
-  display: inline-grid;
-  font-weight: 400;
-}
-.inbox-tabs [aria-current="true"] b {
-  font-weight: 600;
-}
-.inbox-tabs b::after {
-  content: attr(data-text);
-  height: 0;
-  overflow: hidden;
-  font-weight: 600;
-  visibility: hidden;
-}
-.inbox-tabs button span {
-  margin-left: 5px;
-  color: var(--soft);
-}
-.inbox-tabs > button {
-  margin: 0 -8px;
-  padding: 6px 8px;
-}
-.inbox-tools {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 20px;
-  margin-left: auto;
-}
-.inbox-tools > span {
-  color: var(--soft);
-  white-space: nowrap;
-}
-
-/* Something has stopped working, and what to do about it */
-.inbox-banner {
-  display: flex;
-  flex: none;
-  align-items: baseline;
-  gap: 20px;
-  padding: 10px 24px;
-  background: var(--sel);
-}
-.inbox-banner button {
-  flex: none;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-/* Menus */
-.inbox-more {
-  position: relative;
-}
-.inbox-menu {
-  position: absolute;
-  z-index: 60;
-  top: calc(100% + 6px);
-  left: -8px;
-  min-width: 200px;
-  max-width: 360px;
-  max-height: min(420px, 60vh);
-  overflow-y: auto;
-  padding: 6px;
-  border-radius: 8px;
-  background: var(--bg);
-  box-shadow: var(--shadow);
-}
-.inbox-tools .inbox-menu {
-  right: -8px;
-  left: auto;
-}
-.inbox-send .inbox-menu {
-  top: auto;
-  bottom: calc(100% + 6px);
-}
-.inbox-more .inbox-menu button {
-  display: flex;
-  justify-content: space-between;
-  gap: 24px;
-  width: 100%;
-  margin: 0;
-  padding: 6px 10px;
-  text-align: left;
-  white-space: nowrap;
-}
-.inbox-more .inbox-menu button:not(:disabled):is(:hover, :focus) {
-  outline: 0;
-  background: var(--sel);
-}
-.inbox-menu button > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.inbox-menu [aria-current="true"] {
-  font-weight: 600;
-}
-.inbox-menu hr {
-  margin: 6px 10px;
-  border-color: var(--line);
-}
-.inbox-menu p {
-  padding: 6px 10px;
-  color: var(--soft);
-}
-.inbox-menu input {
-  width: calc(100% - 20px);
-  margin: 6px 10px;
-  padding: 5px 8px;
-  border: 1px solid var(--field);
-  border-radius: 6px;
-  background: var(--bg);
-  font: inherit;
-}
-:is(.inbox-menu, .inbox-box-name, .inbox-remember) input:focus {
-  border-color: var(--ink);
-  box-shadow: none;
-}
-
-/* The list on the left, the open email on the right */
-.inbox {
-  --list: clamp(300px, 34.7vw, 416px);
-  position: relative;
-  display: grid;
+.inbox-tabs input {
   flex: 1;
-  grid-template-columns: var(--list) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
   min-width: 0;
+  caret-color: var(--due);
 }
-.inbox-list {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  border-right: 1px solid var(--line);
-  anchor-name: --mail-list;
-}
-.inbox-say {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  column-gap: 16px;
-  padding: 20px 24px 14px;
-}
-.inbox-say :is(h1, h2),
-.inbox-clear h2 {
-  min-width: 0;
-  overflow: hidden;
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 28px;
-  letter-spacing: -0.01em;
-  text-overflow: ellipsis;
-}
-.inbox-say button {
-  color: var(--soft);
-}
-.inbox-say button:hover {
-  color: var(--ink);
-}
-.inbox-say p {
-  flex-basis: 100%;
-  color: var(--soft);
-}
-.inbox-scroll {
+
+.inbox-rows {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  padding: 0 12px 24px;
+  overflow: hidden auto;
+  padding-top: 8px;
   scrollbar-width: none;
 }
-.inbox-none {
-  padding: 12px;
-  color: var(--soft);
-}
-.inbox-none button {
-  color: var(--ink);
-  font-weight: 600;
-}
-
-/* Rows. Their heights are repeated in InboxList.tsx, which places them. */
 .inbox-item {
   position: absolute;
   top: 0;
   left: 0;
   width: 100%;
 }
-.inbox-item > h3 {
-  padding: 20px 12px 8px;
-  font-weight: 600;
-}
-.inbox-item > hr {
-  margin: 12px;
-  border-color: var(--line);
-}
+/* The height is also in Rows.tsx */
 .inbox-row {
-  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 1px 12px;
+  grid-template-columns: var(--name) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
   width: 100%;
-  height: 59px;
-  padding: 9px 12px;
-  border-radius: 8px;
+  height: 32px;
+  padding: 0 var(--side);
   text-align: left;
   white-space: nowrap;
-  cursor: default;
 }
-.inbox-row:hover {
-  background: var(--hover);
-}
-.inbox-row:is([aria-current="true"], [data-checked="true"]) {
-  background: var(--sel);
-}
-.inbox-row > :is(b, span) {
+.inbox-row > * {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .inbox-row > b {
   font-weight: 400;
 }
-.inbox-row[data-strong="true"] > b {
+.inbox-row[data-unread="true"] > b {
   font-weight: 600;
 }
-.inbox-row > :is(time, strong) {
-  grid-area: 1 / 2;
-}
-.inbox-row > time {
+.inbox-row > time,
+.inbox-row[data-quiet="true"] > span {
   color: var(--soft);
 }
-.inbox-row > span {
-  grid-area: 2 / 1 / auto / -1;
-  justify-self: start;
-  max-width: 100%;
-}
-.inbox-row > .exo-mark {
-  max-width: calc(100% + 5px);
-}
-/* Takes the end of the second line while it shows */
-.inbox-check {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  display: none;
-  place-items: center;
-  width: 40px;
-  height: 34px;
-}
-.inbox-row:hover > .inbox-check,
-.inbox-row[data-checked="true"] > .inbox-check {
-  display: grid;
-}
-.inbox-row:has(> .inbox-check):is(:hover, [data-checked="true"]) > span {
-  max-width: calc(100% - 28px);
-}
-.inbox-check::before {
-  content: "";
-  width: 16px;
-  height: 16px;
-  border: 1.5px solid var(--field);
-  border-radius: 4px;
-  background: var(--bg);
-}
-.inbox-row[data-checked="true"] > .inbox-check::before {
-  border-color: var(--ink);
-  background: var(--ink);
-}
-.inbox-row[data-checked="true"] > .inbox-check::after {
-  content: "";
-  position: absolute;
-  width: 9px;
-  height: 5px;
-  margin-bottom: 3px;
-  border: solid var(--bg);
-  border-width: 0 0 2px 2px;
-  transform: rotate(-45deg);
-}
-
-/* Mail that needs no one, folded to a line per kind */
-.inbox-group {
-  display: flex;
-  gap: 12px;
-  height: 30px;
-  padding: 5px 12px;
-  border-radius: 8px;
-}
-.inbox-group:hover {
+.inbox-row:is(button):hover {
   background: var(--hover);
 }
-.inbox-group button {
-  white-space: nowrap;
-  cursor: default;
+.inbox-row[data-checked="true"] {
+  background: var(--line);
 }
-.inbox-group > button:first-child {
-  flex: 1;
-  overflow: hidden;
-  text-align: left;
-  text-overflow: ellipsis;
+.inbox-row[aria-current="step"] {
+  box-shadow: inset 2px 0 var(--ink);
 }
-.inbox-group span {
-  color: var(--soft);
-}
-.inbox-group button > span {
-  margin-left: 8px;
-}
-.inbox-group > button:nth-child(2) {
-  display: none;
-}
-.inbox-group:is(:hover, :focus-within, [data-open="true"]) > button:nth-child(2) {
-  display: block;
-}
-.inbox-group[data-open="true"] > button:first-child {
-  font-weight: 600;
-}
-.inbox-group[data-open="true"] > button > span {
-  display: none;
+.inbox-row[aria-current="true"] {
+  --ink: var(--page-ink);
+  --soft: var(--page-soft);
+  background: var(--page);
+  color: var(--ink);
 }
 
-/* What you can do with the open email, or with the checked ones */
-.inbox-acts {
+/* A key email is the one place with color, on the words that say what to do */
+.inbox-row[data-tone="due"] {
+  --tone: var(--due);
+}
+.inbox-row[data-tone="late"] {
+  --tone: var(--late);
+}
+.inbox-row[data-tone] > span {
+  justify-self: start;
+  max-width: calc(100% + 5px);
+  margin: 0 -5px;
+  padding: 0 5px;
+  background: var(--tone);
+  color: #000;
+}
+.inbox-row[data-tone]:not([aria-current="true"]) > time {
+  color: var(--tone);
+}
+.inbox-row mark {
+  background: none;
+  color: var(--ink);
+}
+
+/* What can be done with a whole group takes the place of its count */
+.inbox-group {
+  position: relative;
+}
+.inbox-group > .inbox-row > span {
+  color: var(--soft);
+}
+.inbox-group > button:last-child {
+  position: absolute;
+  top: 6px;
+  right: var(--side);
+  opacity: 0;
+}
+.inbox-group:is(:hover, :focus-within, [data-open="true"]) > button:last-child {
+  opacity: 1;
+}
+.inbox-group:is(:hover, :focus-within, [data-open="true"]) time {
+  visibility: hidden;
+  width: 60px;
+}
+
+.inbox-none {
+  padding: 6px var(--side) 6px calc(var(--side) + var(--name) + 16px);
+  color: var(--soft);
+}
+.inbox-none button {
+  margin-left: 12px;
+  color: var(--ink);
+}
+
+/* What the app has to say takes its own lines, so it never covers an email */
+.inbox-messages {
+  flex: none;
+}
+:is(.inbox-status, .inbox-banner, .inbox-messages .exo-toast) {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  padding: 9px var(--side);
+  border-top: 1px solid var(--line);
+  color: var(--soft);
+}
+.inbox-messages :is(.inbox-status > span, .inbox-banner > p, .exo-toast > span) {
+  flex: 1;
+  min-width: 0;
+}
+.inbox-messages button {
+  flex: none;
+  color: var(--ink);
+}
+.inbox-messages [role="alert"] > span {
+  color: var(--ink);
+}
+
+.inbox-foot {
   display: flex;
   flex: none;
   align-items: center;
   gap: 24px;
-  height: 60px;
-  padding: 20px var(--gutter) 12px;
-  background: var(--bg);
+  height: 56px;
+  padding: 0 var(--side);
 }
-/* Checked emails, and finding words, each lie over the open email's own actions */
-.inbox-over {
-  position: absolute;
-  z-index: 10;
-  top: 0;
-  right: 0;
-  left: calc(var(--list) + 1px);
-}
-.inbox-find {
-  position: fixed;
-  z-index: 10;
-  top: anchor(--mail-list top);
-  right: 0;
-  left: anchor(--mail-list right);
-}
-:is(.inbox-find, .inbox-tones) > input {
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-}
-.inbox-find > input {
+:is(.inbox-foot, .inbox-dock) > i {
   flex: 1;
 }
-:is(.inbox-find, .inbox-tones) > input:focus {
-  box-shadow: none;
-}
-
-/* The snooze list opens from a key too, so it finds the button that is on screen */
-.inbox-snooze-word {
-  anchor-name: --snooze;
-}
-.inbox-more.inbox-snooze {
-  position: fixed;
-  z-index: 60;
-  top: anchor(--snooze bottom);
-  left: anchor(--snooze left);
-}
-
-.inbox-clear {
+.inbox-foot > .inbox-more:not(:last-child) {
   min-width: 0;
-  padding: 80px var(--gutter);
-  overflow-y: auto;
 }
-.inbox-clear p {
-  margin-top: 6px;
-  max-width: 62ch;
-  color: var(--soft);
-}
-.inbox-keys {
-  display: grid;
-  gap: 8px;
-}
-.inbox-keys > div {
-  display: grid;
-  grid-template-columns: 48px 1fr;
-}
-.inbox-keys dt {
+.inbox-foot .inbox-more > button {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* Reading and answering, as one page */
-.inbox-pane {
-  display: flex;
-  flex-direction: column;
+/* ---- The page ---- */
+
+/*
+ * The email and the reply share the height. Whichever is short takes what it
+ * needs, two long ones get half each, and the actions stay at the bottom.
+ */
+.inbox-page {
+  --edge: 32px;
+  --label: 104px;
+  --indent: calc(var(--edge) + var(--label) + 16px);
+  --measure: 580px;
+  position: relative;
+  display: grid;
+  grid-template:
+    "title" auto "read" minmax(0, max-content) "answer" minmax(0, max-content)
+    "." 1fr "error" auto "dock" auto / minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
+  background: var(--bg);
+  color: var(--ink);
+}
+/* The window can be moved by the top of the page, but not by the title's words */
+.inbox-page::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 48px;
+  -webkit-app-region: drag;
+}
+.inbox-page > h1 {
+  display: -webkit-box;
+  grid-area: title;
+  overflow: hidden;
+  width: fit-content;
+  max-width: calc(var(--measure) + 5px);
+  margin: 10px var(--edge) 0 var(--indent);
+  padding-bottom: 10px;
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 28px;
+  text-wrap: pretty;
+  -webkit-app-region: no-drag;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .inbox-read {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  overflow-x: hidden;
+  container-type: scroll-state;
+  grid-area: read;
   overflow-y: auto;
-  padding: 20px var(--gutter) 0;
-  scrollbar-width: none;
+  padding: 12px calc(var(--edge) - 6px) 0 var(--edge);
 }
-.inbox-read > * {
-  flex-shrink: 0;
+.inbox-answer {
+  grid-area: answer;
+  overflow-y: auto;
+  padding: 28px calc(var(--edge) - 6px) 0 var(--edge);
 }
-.inbox-read > h1 {
-  max-width: var(--measure);
-  margin-bottom: 6px;
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 28px;
-  letter-spacing: -0.01em;
-  overflow-wrap: anywhere;
+/* Out of sight until the mouse is there. Its place is always kept free. */
+:is(.inbox-read, .inbox-answer) {
+  scrollbar-gutter: stable;
 }
-.inbox-message,
-.inbox-reply-page {
-  max-width: var(--measure);
+:is(.inbox-read, .inbox-answer)::-webkit-scrollbar {
+  width: 6px;
 }
-.inbox-from {
-  position: relative;
-  display: flex;
-  gap: 8px;
-  margin-bottom: 24px;
+:is(.inbox-read, .inbox-answer)::-webkit-scrollbar-thumb {
+  background: transparent;
 }
-.inbox-from > button {
-  display: flex;
-  gap: 8px;
-  min-width: 0;
-  text-align: left;
-  white-space: nowrap;
-  cursor: default;
+:is(.inbox-read, .inbox-answer):hover::-webkit-scrollbar-thumb {
+  background: var(--line);
 }
-.inbox-from > button > b {
-  flex: none;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* The line between the two, only while there is more of the email under it */
+.inbox-read::after {
+  content: "";
+  position: sticky;
+  bottom: 0;
+  display: block;
+  height: 1px;
 }
-.inbox-from :is(time, span),
-.inbox-reply .inbox-from > button {
-  color: var(--soft);
-}
-.inbox-from > button > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.inbox-from > button > span:empty {
-  display: none;
-}
-.inbox-from > button:hover > span,
-.inbox-reply .inbox-from > button:hover {
-  color: var(--ink);
-}
-/* Out of the way until they are used, so a long address keeps its room */
-.inbox-from > div {
-  position: absolute;
-  right: 0;
-  display: flex;
-  flex: none;
-  gap: 20px;
-  margin: -4px 0 -4px auto;
-  opacity: 0;
-}
-.inbox-from > div > button {
-  color: var(--soft);
-}
-.inbox-from > div > button:hover {
-  color: var(--ink);
-}
-:is(.inbox-message, .inbox-reply-page):is(:hover, :focus-within) > .inbox-from > div {
-  position: static;
-  opacity: 1;
+@container scroll-state(scrollable: bottom) {
+  .inbox-read::after {
+    background: var(--line);
+  }
 }
 
-/* In a conversation, messages that aren't open take one line each */
-.inbox-message[data-open="false"] .inbox-from {
-  margin: 0;
+.inbox-section {
+  display: grid;
+  grid-template-columns: var(--label) minmax(0, var(--measure));
+  gap: 0 16px;
+  width: 100%;
+  margin-bottom: 28px;
+  font-size: 15px;
+  line-height: 23px;
+  text-align: left;
 }
-.inbox-message[data-open="false"] .inbox-from > button {
-  flex: 1;
-  padding: 7px 0;
+.inbox-read > :last-child,
+.inbox-answer > section:last-of-type {
+  margin-bottom: 12px;
 }
-.inbox-message[data-open="false"] .inbox-from > button > span {
-  flex: 1;
-}
-[data-email-id] + [data-email-id] > .inbox-message {
-  border-top: 1px solid var(--line);
-}
-[data-email-id] + [data-email-id] > .inbox-message[data-open="true"] {
-  padding-top: 18px;
-}
-[data-email-id]:has(> [data-open="true"]) + [data-email-id] {
-  margin-top: 28px;
-}
-.inbox-earlier {
-  align-self: flex-start;
-  margin-bottom: 8px;
+:is(.inbox-label, .inbox-section > b) {
   color: var(--soft);
-  cursor: default;
+  font-size: 13px;
+  font-weight: 400;
 }
-.inbox-earlier:hover {
+.inbox-label > button:not(:first-child) {
+  color: var(--ink);
+}
+:is(.inbox-label b, .inbox-section > b) {
+  color: var(--ink);
+  font-weight: 500;
+}
+.inbox-label:is(button),
+.inbox-label > button {
+  display: block;
+  align-self: start;
+  width: 100%;
+  text-align: left;
+}
+.inbox-label :is(b, time, span) {
+  display: block;
+  overflow-wrap: break-word;
+}
+/* Who is writing stays in view while a long email goes by */
+article > .inbox-label {
+  position: sticky;
+  top: 0;
+  align-self: start;
+}
+.inbox-section > span:not(.inbox-label) {
+  overflow: hidden;
+  color: var(--soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inbox-folded:hover > span {
+  color: var(--ink);
+}
+/* Several single lines read as a list */
+.inbox-folded:has(+ .inbox-folded) {
+  margin-bottom: 8px;
+}
+.inbox-folded > b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inbox-text {
+  min-width: 0;
+}
+.inbox-email {
+  display: block;
+  width: 100%;
+  border: 0;
+}
+iframe.inbox-email {
+  height: 200px;
+}
+.inbox-text > :not(:first-child) {
+  margin-top: 16px;
+}
+.inbox-quoted {
+  color: var(--soft);
+  font-size: 13px;
+}
+.inbox-quoted:hover {
   color: var(--ink);
 }
 .inbox-details {
-  display: grid;
-  gap: 2px;
-  margin: -12px 0 24px;
-  overflow-wrap: anywhere;
+  margin-bottom: 16px;
+  font-size: 13px;
+  line-height: 23px;
 }
-.inbox-details > div {
+.inbox-details > button {
+  margin: 4px 24px 0 0;
+}
+.inbox-details dl > div {
   display: grid;
-  grid-template-columns: 48px 1fr;
+  grid-template-columns: 40px minmax(0, 1fr);
 }
 .inbox-details dt {
   color: var(--soft);
 }
-
-.inbox-text {
-  font-size: 16px;
-  line-height: 25px;
-}
-/* A highlight is a little wider than its words, which the page allows for */
-.inbox-text iframe {
-  min-width: calc(100% + 8px);
-  margin: 0 -4px;
-}
-.inbox-plain {
+.inbox-details dd {
   overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
-.inbox-aside {
-  margin: 12px 0;
-  color: var(--soft);
+/* A designed email is made for a certain width, so it gets all there is */
+article[data-designed="true"] {
+  grid-template-columns: minmax(0, 1fr);
 }
-.inbox-aside button {
-  color: var(--ink);
-  text-align: left;
-  text-decoration: underline;
-  text-decoration-color: var(--field);
-  text-underline-offset: 3px;
-  cursor: default;
+article[data-designed="true"] > .inbox-label {
+  position: static;
 }
-.inbox-files {
-  display: grid;
-  gap: 4px;
-  margin-top: 20px;
-}
+
 .inbox-files li {
   display: flex;
-  gap: 8px;
-  align-items: baseline;
+  gap: 16px;
 }
 .inbox-files li > :first-child {
   overflow: hidden;
-  font-weight: 600;
+  font-weight: 400;
+  text-decoration: underline;
   text-overflow: ellipsis;
+  text-underline-offset: 2px;
   white-space: nowrap;
 }
-.inbox-files span {
+.inbox-files li > :not(:first-child) {
   flex: none;
-  color: var(--soft);
+  font-size: 13px;
 }
-.inbox-files li > :last-child:not(span) {
-  margin-left: 4px;
+.inbox-files span {
   color: var(--soft);
 }
 
-/* The reply. Its two halves sit directly in .inbox-read, so the buttons can stick to the bottom. */
-.inbox-reply {
-  display: contents;
+/* Reading and writing look the same, so nothing moves when one becomes the other */
+.inbox-writing {
+  min-width: 0;
 }
-.inbox-reply-page {
-  margin-top: 36px;
-  padding-top: 18px;
-  padding-bottom: 32px;
-  border-top: 2px solid var(--ink);
+.inbox-draft {
+  cursor: text;
 }
-.inbox-reply-page > .inbox-from {
-  margin-bottom: 10px;
-}
-.inbox .tiptap {
-  min-height: 50px;
+.inbox-writing :is(.inbox-draft, .tiptap) {
+  min-height: 23px;
   padding: 0;
-  font-size: 16px;
-  line-height: 25px;
+  font-size: 15px;
+  line-height: 23px;
+  overflow-wrap: anywhere;
 }
-.inbox .tiptap p + p {
-  margin-top: 12px;
-}
-.inbox .tiptap .is-empty:first-child::before {
-  float: left;
-  height: 0;
-  content: attr(data-placeholder);
-  pointer-events: none;
-}
-.inbox-original {
-  margin-top: 12px;
-  padding-left: 16px;
-  border-left: 2px solid var(--line);
-  color: var(--soft);
-  overflow-x: auto;
-}
-.inbox-send {
-  position: sticky;
-  z-index: 5;
-  bottom: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 20px;
-  margin: auto calc(var(--gutter) * -1) 0;
-  /* Covers the page scrolling under it, but keeps its words within the text's width */
-  padding: 16px max(var(--gutter), 100% + var(--gutter) - var(--measure)) 24px var(--gutter);
-  background: var(--bg);
-}
-.inbox-send > p {
-  flex-basis: 100%;
-}
-.inbox-send select {
-  max-width: 160px;
-  padding: 4px 24px 4px 0;
-  border: 0;
-  background-color: transparent;
-  background-position: right 0 center;
-  font: inherit;
-}
-.inbox-tones {
-  display: flex;
-  gap: 20px;
-  margin-left: auto;
-}
-.inbox-tones > * {
-  color: var(--soft);
-}
-.inbox-tones > button:hover {
-  color: var(--ink);
-}
-.inbox-tones > input {
-  width: 220px;
-  border-bottom: 1px solid var(--field);
-  border-radius: 0;
-  color: var(--ink);
-}
-
-/* Offered after a rewrite in the user's own words */
-.inbox-remember {
-  display: grid;
-  gap: 12px;
-  margin-top: 28px;
-  /* Stops above the buttons pinned to the bottom */
-  scroll-margin-bottom: 96px;
-  padding: 20px 24px;
-  border-radius: 8px;
-  background: var(--hover);
-}
-.inbox-remember h3 {
-  font-weight: 600;
-}
-.inbox-remember input {
-  padding: 7px 10px;
-  border: 1px solid var(--field);
-  border-radius: 8px;
-  background: var(--bg);
-  font: inherit;
-}
-.inbox-remember .inbox-which {
-  flex-wrap: wrap;
+.inbox-writing :is(p, ul, ol) {
   margin: 0;
 }
-
-/* A new email */
-.inbox-addresses {
-  max-width: var(--measure);
+.inbox-writing :is(p, ul, ol) + * {
+  margin-top: 12px;
 }
-.inbox-addresses > div:first-child {
-  display: flex;
-  align-items: baseline;
-  gap: 16px;
-  border-bottom: 1px solid var(--line);
+.inbox-writing ul {
+  padding-left: 20px;
+  list-style: disc;
 }
-.inbox-addresses > div:first-child > .exo-address-line {
-  flex: 1;
-  border: 0;
+.inbox-writing ol {
+  padding-left: 20px;
+  list-style: decimal;
 }
-.inbox-addresses > div:first-child > button {
+.inbox-writing [role="status"] {
   color: var(--soft);
-  cursor: default;
+  font-size: 13px;
 }
-/* To, Cc, Bcc and From, in a reply too */
-[data-look="new"] .exo-address-line {
-  min-height: 40px;
-  padding: 0;
+.inbox-section[aria-busy="true"] .inbox-writing {
+  opacity: 0.4;
 }
-[data-look="new"] .exo-address-line input {
-  padding: 8px 6px;
+
+.inbox-error {
+  grid-area: error;
+  max-width: calc(var(--indent) + var(--measure));
+  padding: 12px var(--edge) 0 var(--indent);
+  color: var(--danger);
 }
-.inbox-subject {
-  max-width: var(--measure);
-  margin: 24px 0 16px;
+.inbox-dock {
+  display: flex;
+  grid-area: dock;
+  align-items: center;
+  gap: 24px;
+  height: 56px;
+  padding: 0 var(--edge) 0 var(--indent);
+  white-space: nowrap;
+}
+.inbox-primary {
+  height: 32px;
+  padding: 0 14px;
+  background: var(--ink);
+  color: var(--bg);
+  font-weight: 500;
+}
+
+/* ---- Fields ---- */
+
+/* A field is only its text. What it is for stands next to it. */
+:is(.inbox, .inbox-menu, .inbox-box) input {
   padding: 0;
   border: 0;
   background: none;
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 28px;
-  letter-spacing: -0.01em;
-}
-.inbox-subject:focus {
   box-shadow: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+}
+.inbox-page input {
+  width: 100%;
+}
+.inbox-page .exo-address-line {
+  display: grid;
+  grid-template-columns: var(--label) minmax(0, var(--measure));
+  gap: 0 16px;
+  align-items: baseline;
+  padding: 0 0 8px;
+  border: 0;
+}
+.exo-address-line > :first-child,
+.inbox-more-fields {
+  width: auto;
+  color: var(--soft);
+  font-size: 13px;
+  line-height: 23px;
+}
+.inbox-more-fields {
+  display: block;
+  margin-bottom: 8px;
+}
+.inbox-more-fields:hover {
+  color: var(--ink);
+}
+.inbox-page .exo-address-line :is(span, input, select, button) {
+  font-size: 15px;
+  line-height: 23px;
+}
+.inbox-page .exo-address-line select {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.inbox-fields {
+  margin-bottom: 16px;
+}
+.inbox-new {
+  padding-top: 13px;
+}
+.inbox-new .inbox-fields {
+  margin-bottom: 0;
+}
+.inbox-page .inbox-subject {
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 28px;
+}
+.inbox-section:has(> .inbox-subject) {
+  align-items: baseline;
+  margin-top: -5px;
+}
+.inbox-new .tiptap {
+  min-height: 30vh;
+}
+.inbox-words {
+  display: flex;
+  gap: 24px;
+  margin-top: 8px;
+}
+.inbox-page form :is([role="status"], [role="alert"]),
+.inbox-page [role="status"] {
+  color: var(--soft);
+}
+.inbox-page [role="alert"] {
+  color: var(--danger);
+}
+.inbox-line {
+  overflow: hidden;
+  color: var(--soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inbox-line b {
+  color: var(--ink);
+  font-weight: 400;
 }
 
-/* Boxes over the window: search, commands, the AI, shortcuts and making a tab */
+.inbox-keys {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 0 32px;
+  font-size: 13px;
+}
+.inbox-keys > div {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+}
+.inbox-keys dd {
+  color: var(--soft);
+}
+
+/* ---- Menus and boxes ---- */
+
+.inbox-more {
+  anchor-name: --word;
+  anchor-scope: --word;
+}
+.inbox-snooze-word {
+  anchor-name: --snooze;
+}
+.inbox-menu {
+  position: fixed;
+  z-index: 40;
+  overflow-y: auto;
+  min-width: 196px;
+  max-width: 360px;
+  max-height: 60vh;
+  margin: 14px -14px;
+  padding: 6px 0;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 13px;
+  line-height: 20px;
+  position-anchor: --word;
+  position-area: top span-right;
+  position-try-fallbacks: flip-inline, flip-block;
+}
+.inbox-foot > .inbox-more:last-child > .inbox-menu {
+  position-area: top span-left;
+}
+.inbox-snooze > .inbox-menu {
+  position-anchor: --snooze;
+}
+.inbox-menu > button {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+  padding: 6px 14px;
+  color: inherit;
+  text-align: left;
+  white-space: nowrap;
+}
+.inbox-menu > button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.inbox-menu > button > kbd {
+  flex: none;
+  opacity: 0.5;
+}
+.inbox-menu > button:is(:hover, :focus-visible):not(:disabled) {
+  margin: 0 1px;
+  width: calc(100% - 2px);
+  padding-inline: 13px;
+  outline: 0;
+  background: var(--bg);
+  color: var(--ink);
+}
+.inbox-menu > button[aria-current="true"] > span {
+  font-weight: 600;
+}
+.inbox-menu > hr {
+  height: 1px;
+  margin: 6px 0;
+  border: 0;
+  background: currentColor;
+  opacity: 0.2;
+}
+.inbox-menu > input {
+  width: 100%;
+  padding: 6px 14px;
+}
+.inbox-menu > p {
+  padding: 6px 14px;
+  opacity: 0.6;
+}
+
+/* The same black as the list, wherever it opens */
 .inbox-overlay {
   position: fixed;
-  z-index: 80;
+  z-index: 50;
   inset: 0;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: 14vh 24px 24px;
+  display: grid;
+  align-items: start;
+  justify-items: center;
+  padding: 96px 24px 24px;
   background: rgb(0 0 0 / 0.2);
 }
 .dark .inbox-overlay {
   background: rgb(0 0 0 / 0.5);
 }
 .inbox-box {
-  width: min(600px, 100%);
-  max-height: 100%;
-  overflow-y: auto;
-  padding: 24px;
-  border-radius: 8px;
-  background: var(--bg);
-  box-shadow: var(--shadow);
-  scrollbar-width: none;
-}
-.inbox-box-title {
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 28px;
-  letter-spacing: -0.01em;
-}
-.inbox-box-title:focus {
-  box-shadow: none;
-}
-.inbox-box-head {
-  display: flex;
-  align-items: baseline;
-  gap: 16px;
-}
-.inbox-box-head > button {
-  color: var(--soft);
-}
-.inbox-box-body {
-  display: grid;
-  gap: 16px;
-  margin-top: 12px;
-}
-.inbox-box-body > p:not([role="alert"], .inbox-box-row) {
-  color: var(--soft);
-}
-.inbox-box h3 {
-  font-weight: 600;
-}
-.inbox-box-name {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.inbox-box-name input {
-  flex: 1;
-  padding: 7px 10px;
-  border: 1px solid var(--field);
-  border-radius: 8px;
-  background: none;
-  font: inherit;
-}
-.inbox-box-rules {
-  color: var(--soft);
-}
-.inbox-box-row {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.inbox-box-row + .inbox-box-row {
-  margin-top: -10px;
-}
-.inbox-box-actions {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-}
-
-/* A line to type in, with what fits it below */
-.inbox-picker {
+  --bg: #000;
+  --ink: #fff;
+  --soft: #8c8c8c;
+  --line: #333;
+  --hover: #1c1c1c;
+  --danger: #ff6f61;
   display: flex;
   flex-direction: column;
-  max-height: min(600px, 100%);
-  overflow: hidden;
-  padding: 24px 12px 12px;
+  width: min(560px, 100%);
+  max-height: 100%;
+  background: var(--bg);
+  color: var(--ink);
 }
-.inbox-picker > * {
+.inbox-picker {
+  max-height: min(520px, 100%);
+}
+input.inbox-box-title {
   flex: none;
+  padding: 14px 20px;
+  font-size: 15px;
+  line-height: 23px;
 }
-.inbox-picker > :is(.inbox-box-title, .inbox-about, .inbox-keys, .inbox-which) {
-  padding: 0 12px;
-}
-.inbox-picker > .inbox-about {
-  overflow: hidden;
+.inbox-about {
+  padding: 0 20px 8px;
   color: var(--soft);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.inbox-picker > .inbox-keys {
-  margin: 16px 0 12px;
-}
-.inbox-picker .inbox-keys > div {
-  grid-template-columns: 128px 1fr;
 }
 .inbox-choices {
-  flex: 0 1 auto;
-  min-height: 0;
-  margin-top: 12px;
+  flex: 1;
   overflow-y: auto;
+  min-height: 0;
+  padding-bottom: 8px;
   scrollbar-width: none;
 }
-.inbox-choices h3 {
-  padding: 6px 12px;
-}
-.inbox-choices section + section {
-  margin-top: 12px;
-}
-.inbox-choices > p {
-  padding: 6px 12px;
+.inbox-choices :is(h3, p) {
+  padding: 8px 20px 4px;
   color: var(--soft);
+  font-weight: 400;
 }
 .inbox-choice {
   display: flex;
   justify-content: space-between;
   gap: 24px;
   width: 100%;
-  padding: 6px 12px;
-  border-radius: 8px;
-  text-align: left;
+  padding: 6px 20px;
   cursor: default;
+  text-align: left;
 }
-.inbox-choice > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.inbox-choice > kbd {
+  flex: none;
+  color: var(--soft);
 }
 .inbox-choice[aria-current="true"] {
-  background: var(--sel);
+  background: #fff;
+  color: #000;
 }
-.inbox-picker > .inbox-choice {
-  margin-top: 6px;
-}
-.inbox-row small {
-  color: var(--soft);
-  font-size: inherit;
-}
-.inbox-row mark {
-  margin: 0 -2px;
-  padding: 0 2px;
-  border-radius: 3px;
-  background: var(--mark);
-  color: var(--ink);
-}
-.inbox-answer {
-  flex: 0 1 auto;
-  min-height: 0;
-  margin: 16px 0 12px;
-  padding: 0 12px;
-  overflow-y: auto;
-  scrollbar-width: none;
-}
-.inbox-answer > * + * {
-  margin-top: 8px;
-}
-.inbox-answer > .agent-markdown {
-  font-size: 16px;
-  line-height: 25px;
-}
-.inbox-answer > p:not([role="alert"]) {
-  color: var(--soft);
-}
-.inbox-answer button {
-  margin-left: 8px;
-  color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.inbox-choice[aria-current="true"] > kbd {
+  color: #737373;
 }
 .inbox-which {
   display: flex;
-  gap: 20px;
-  margin: 12px 0;
-}
-.inbox-which > button {
+  flex: none;
+  gap: 24px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
   color: var(--soft);
 }
-.inbox-which > button[aria-pressed="true"] {
+.inbox-which [aria-pressed="true"] {
   color: var(--ink);
-  font-weight: 600;
+  font-weight: 500;
+}
+.inbox-ai {
+  overflow-y: auto;
+  padding: 0 20px 20px;
+  font-size: 15px;
+  line-height: 23px;
+}
+.inbox-ai > * + * {
+  margin-top: 12px;
+}
+.inbox-ai h3 {
+  color: var(--soft);
+  font-weight: 400;
+}
+.inbox-ai p button {
+  margin-left: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.inbox-ai [role="status"] {
+  color: var(--soft);
+}
+.inbox-ai [role="status"] button {
+  color: var(--ink);
 }
 
-/* What fits the word being typed: people, addresses, saved texts. Looks like a menu. */
-[data-look="new"] .exo-suggestions {
-  padding: 6px;
-  border: 0;
-  box-shadow: var(--shadow);
-}
-[data-look="new"] .exo-suggestions :is([data-testid$="-suggestion"], .cursor-pointer, button) {
-  padding: 6px 10px;
-  border-radius: 6px;
-  cursor: default;
-}
-
-.inbox-overlay:has(> .inbox-preview) {
-  padding: 24px;
-}
 .inbox-preview {
   width: min(960px, 100%);
 }
-.inbox-preview .inbox-box-title {
+.inbox-box-head {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 14px 20px;
+}
+.inbox-box-head > h2 {
   overflow: hidden;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.inbox-preview > :is(img, iframe) {
-  max-height: calc(100vh - 150px);
-  margin: 20px auto 0;
+.inbox-preview > img {
+  min-height: 0;
+  object-fit: contain;
 }
 .inbox-preview > iframe {
-  width: 100%;
-  height: calc(100vh - 150px);
+  height: 76vh;
   border: 0;
 }
 
-.inbox-shortcuts {
-  width: min(720px, 100%);
-}
-.inbox-shortcut-groups {
-  columns: 2;
-  column-gap: 32px;
-}
-.inbox-shortcut-groups > section {
-  break-inside: avoid;
-  padding-top: 24px;
-}
-.inbox-shortcut-groups .inbox-keys {
-  gap: 4px;
-  margin-top: 8px;
-}
-.inbox-shortcut-groups .inbox-keys > div {
-  grid-template-columns: 88px 1fr;
-}
+/* ---- Narrow windows ---- */
 
-/* Short messages at the bottom of the window. Both looks use them. */
-.exo-toast {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  width: fit-content;
-  max-width: min(560px, calc(100vw - 32px));
-  padding: 10px 16px;
-  border-radius: 8px;
-  background: #000;
-  color: #fff;
-  font-size: 14px;
-  line-height: 20px;
-  box-shadow: 0 12px 36px rgb(0 0 0 / 0.16);
-}
-.dark .exo-toast {
-  background: #f5f5f5;
-  color: #000;
-}
-.exo-toast[role="alert"] {
-  background: #dc2626;
-  color: #fff;
-}
-.exo-toast button {
-  flex: none;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-@media (max-width: 1100px) {
-  .inbox-bar,
-  .inbox-find,
-  .inbox {
-    --gutter: 32px;
+/* Labels move above their text, so that the text keeps a readable width */
+@media (max-width: 1060px) {
+  .inbox-page {
+    --edge: 24px;
+    --indent: var(--edge);
   }
-  .inbox-acts {
+  .inbox-section {
+    grid-template-columns: minmax(0, var(--measure));
+    margin-bottom: 24px;
+  }
+  /* Short ones, which would only make the page longer above their fields */
+  .inbox-page .exo-address-line,
+  .inbox-section:has(> .inbox-subject) {
+    grid-template-columns: 48px minmax(0, var(--measure));
+  }
+  article > .inbox-label {
+    position: static;
+  }
+  .inbox-label,
+  .inbox-label:is(button),
+  .inbox-label > button:first-child {
+    display: flex;
+    gap: 8px;
+    width: auto;
+  }
+  .inbox-dock {
+    gap: 20px;
+  }
+}
+@media (max-width: 1000px) {
+  .inbox-list {
+    --name: 96px;
+  }
+  .inbox-row {
+    gap: 12px;
+  }
+  .inbox-tabs {
+    gap: 16px;
+    padding-left: 88px;
+  }
+  .inbox-tabs > div {
     gap: 16px;
   }
 }

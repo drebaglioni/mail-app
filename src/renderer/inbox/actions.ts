@@ -19,6 +19,12 @@ export function isWritingNewEmail(): boolean {
   return composeState?.isOpen === true && composeState.mode === "new";
 }
 
+/** Puts away whatever is being written. It is saved as a draft. */
+function leaveWriting(): void {
+  if (isWritingNewEmail()) window.dispatchEvent(new Event(CLOSE_COMPOSE_EVENT));
+  else useAppStore.getState().closeCompose();
+}
+
 /** Puts a thread on screen without counting it as read. */
 export function showThread(thread: EmailThread): void {
   const { emails, addEmails } = useAppStore.getState();
@@ -28,35 +34,85 @@ export function showThread(thread: EmailThread): void {
     selectedDraftId: null,
     selectedThreadId: thread.threadId,
     selectedEmailId: thread.latestEmail.id,
+    focusedThreadEmailId: null,
   });
 }
 
 export function openThread(thread: EmailThread): void {
-  if (isWritingNewEmail()) window.dispatchEvent(new Event(CLOSE_COMPOSE_EVENT));
+  leaveWriting();
   showThread(thread);
-  useAppStore.getState().markThreadAsRead(thread.threadId);
+  markReadSoon(thread.threadId);
 }
 
 /** Opens a suggestion, which can be mail the app has yet to fetch. */
 export function openFound({ id, threadId }: { id: string; threadId: string }): void {
-  if (isWritingNewEmail()) window.dispatchEvent(new Event(CLOSE_COMPOSE_EVENT));
-  useAppStore.setState({ selectedDraftId: null, selectedThreadId: threadId, selectedEmailId: id });
-  useAppStore.getState().markThreadAsRead(threadId);
+  leaveWriting();
+  useAppStore.setState({
+    selectedDraftId: null,
+    selectedThreadId: threadId,
+    selectedEmailId: id,
+    focusedThreadEmailId: null,
+  });
+  markReadSoon(threadId);
 }
 
-/** Leaves the search with nothing selected. The inbox then picks what to open. */
+let marking: number | undefined;
+
+/**
+ * Marks a thread read once it is on screen and the app has nothing better to
+ * do. It re-sorts the inbox, which would hold up showing the email, and someone
+ * skipping past it hasn't read it.
+ */
+export function markReadSoon(threadId: string): void {
+  stopMarkingRead();
+  marking = requestIdleCallback(
+    () => {
+      const { selectedThreadId, markThreadAsRead } = useAppStore.getState();
+      if (selectedThreadId === threadId) markThreadAsRead(threadId);
+    },
+    { timeout: 500 },
+  );
+}
+
+export function stopMarkingRead(): void {
+  if (marking !== undefined) cancelIdleCallback(marking);
+}
+
+export function closeThread(): void {
+  stopMarkingRead();
+  useAppStore.setState({
+    selectedThreadId: null,
+    selectedEmailId: null,
+    selectedDraftId: null,
+    focusedThreadEmailId: null,
+    composeState: null,
+    showMoveMenu: false,
+  });
+}
+
+/** Back to the inbox. An email that is in its list too stays open. */
 export function leaveSearch(): void {
-  useAppStore.getState().clearActiveSearch();
-  useAppStore.setState({ selectedThreadId: null, selectedEmailId: null });
+  const { closeSearch, clearActiveSearch, selectedThreadId } = useAppStore.getState();
+  closeSearch();
+  clearActiveSearch();
+  const isListed = selectInbox(useAppStore.getState()).visible.some(
+    (thread) => thread.threadId === selectedThreadId,
+  );
+  if (!isListed) closeThread();
+}
+
+/** The thread that takes the place of `threadId` once that one is dealt with. */
+export function threadAfter(threads: EmailThread[], threadId: string): EmailThread | undefined {
+  const index = threads.findIndex((thread) => thread.threadId === threadId);
+  const rest = threads.filter((thread) => thread.threadId !== threadId);
+  return rest[Math.min(Math.max(index, 0), rest.length - 1)];
 }
 
 /** Moves on from `threadId` within `threads`, or closes it if it was the last. */
 export function openNextThread(threads: EmailThread[], threadId: string): void {
-  const index = threads.findIndex((thread) => thread.threadId === threadId);
-  const rest = threads.filter((thread) => thread.threadId !== threadId);
-  const next = rest[Math.min(Math.max(index, 0), rest.length - 1)];
+  const next = threadAfter(threads, threadId);
   if (next) openThread(next);
-  else useAppStore.setState({ selectedThreadId: null, selectedEmailId: null });
+  else closeThread();
 }
 
 function reportFailure(what: string, error: unknown): void {
@@ -85,7 +141,7 @@ export async function snoozeEmail(
   until: number,
 ): Promise<SnoozedEmail | null> {
   const saved = await call<SnoozedEmail>(
-    "Couldn’t snooze that",
+    "Couldn’t snooze",
     window.api.snooze.snooze(email.id, email.threadId, accountId, until),
   );
   if (!saved) return null;
@@ -105,7 +161,8 @@ export function setNeedsYou(thread: EmailThread, needsReply: boolean): void {
 
   const analysis: DashboardEmail["analysis"] = {
     ...before,
-    reason: needsReply ? "You said this one needs you" : (before?.reason ?? ""),
+    // Without a reason of its own, the list shows the start of the email
+    reason: needsReply ? "" : (before?.reason ?? ""),
     analyzedAt: before?.analyzedAt ?? Date.now(),
     needsReply,
   };
@@ -115,19 +172,21 @@ export function setNeedsYou(thread: EmailThread, needsReply: boolean): void {
     openNextThread(needsYou, thread.threadId);
   }
 
-  const { name } = getSenderIdentity(email);
   useNotice.getState().showNotice({
-    text: needsReply
-      ? `Moved to the people who need you. Exo will learn from this.`
-      : `${name} doesn’t need you. Exo will learn from this.`,
+    text: needsReply ? "Marked as needs reply" : "Marked as no reply needed",
     undo: () => {
       updateEmail(email.id, { analysis: before });
       openThread(thread);
     },
     commit: () => {
       void call(
-        "Couldn’t save your correction",
-        window.api.analysis.overridePriority(email.id, needsReply, undefined, analysis.reason),
+        "Couldn’t save",
+        window.api.analysis.overridePriority(
+          email.id,
+          needsReply,
+          undefined,
+          needsReply ? "The user marked it as needing a reply" : analysis.reason,
+        ),
       );
     },
   });
@@ -194,10 +253,10 @@ export function moveThread(thread: EmailThread, target: InboxSplit | "inbox"): v
   useNotice.getState().showNotice({
     text:
       target === "inbox"
-        ? "Moved to your inbox."
+        ? "Moved to Inbox"
         : stillVisible
-          ? `Added to ${target.name}. It stays here too, because it needs a reply.`
-          : `Moved to ${target.name}.`,
+          ? `Also in ${target.name}`
+          : `Moved to ${target.name}`,
     undo: () => {
       assign(thread, before);
       openThread(thread);
@@ -208,7 +267,7 @@ export function moveThread(thread: EmailThread, target: InboxSplit | "inbox"): v
           run: () => {
             void updateTabConditions(target, withSender(target, sender));
             useNotice.getState().showNotice({
-              text: `Mail from ${name} will go to ${target.name}.`,
+              text: `${name} now goes to ${target.name}`,
               undo: () => void updateTabConditions(target, target.conditions),
             });
           },
@@ -218,7 +277,7 @@ export function moveThread(thread: EmailThread, target: InboxSplit | "inbox"): v
 }
 
 export async function createTab(tab: Omit<InboxSplit, "id">): Promise<InboxSplit | null> {
-  const saved = await call<InboxSplit>("Couldn’t make the tab", window.api.splits.create(tab));
+  const saved = await call<InboxSplit>("Couldn’t create the tab", window.api.splits.create(tab));
   if (!saved) return null;
   const { splits, setSplits } = useAppStore.getState();
   setSplits([...splits, saved.data]);
@@ -239,10 +298,10 @@ export async function removeTab(tab: InboxSplit): Promise<void> {
   setSplits(splits.filter((split) => split.id !== tab.id));
   for (const { threadId } of moved) useAppStore.getState().clearThreadSplitAssignment(threadId);
   setCurrentSplitId(INBOX_TAB_ID);
-  useAppStore.setState({ selectedThreadId: null, selectedEmailId: null });
+  closeThread();
 
   useNotice.getState().showNotice({
-    text: `Removed ${tab.name}. Its mail is back in your inbox.`,
+    text: `Removed ${tab.name}`,
     undo: () => {
       void createTab(tab).then((restored) => {
         if (!restored) return;
@@ -269,13 +328,10 @@ export function openTab(splitId: string): void {
   const isSearching = state.activeSearchQuery !== null;
   const isOpen = !isPlainList(state.currentSplitId) && selectInbox(state).activeTabId === splitId;
   if (isOpen && !isSearching) return;
+  leaveWriting();
   if (isSearching) state.clearActiveSearch();
+  state.closeSearch();
   state.setCurrentSplitId(splitId);
   state.clearSelectedThreads();
-  useAppStore.setState({
-    selectedThreadId: null,
-    selectedEmailId: null,
-    selectedDraftId: null,
-    showMoveMenu: false,
-  });
+  closeThread();
 }

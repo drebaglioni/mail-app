@@ -15,7 +15,6 @@ import { EmailDetail } from "./components/EmailDetail";
 import { Inbox } from "./inbox/Inbox";
 import { NoticeToast } from "./inbox/NoticeToast";
 import { SnoozeList } from "./inbox/SnoozeList";
-import { TopBar } from "./inbox/TopBar";
 import { openNextThread, showThread, snoozeEmail } from "./inbox/actions";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { SetupWizard } from "./components/SetupWizard";
@@ -1652,6 +1651,88 @@ export default function App() {
     }
   };
 
+  // Things that have stopped working
+  const banners = (
+    <>
+      {expiredAccounts.map((account) => (
+        <Banner
+          key={`auth-${account.id}`}
+          action={
+            reauthingAccountId === account.id
+              ? { label: "Cancel", run: handleCancelReauth }
+              : {
+                  label: "Sign in",
+                  run: () => handleReauth(account.id),
+                  isDisabled: reauthingAccountId !== null,
+                }
+          }
+        >
+          <strong>{account.email}</strong>{" "}
+          {reauthingAccountId === account.id ? "Finish in your browser" : "is signed out"}
+        </Banner>
+      ))}
+      {aiProblem && (
+        <Banner action={{ label: "Settings", run: () => setShowSettings(true, "agents") }}>
+          <strong>AI is off.</strong> {aiProblem}
+        </Banner>
+      )}
+      {[...extensionAuthRequired.entries()].map(([extId, { displayName, message }]) => (
+        <Banner
+          key={`ext-auth-${extId}`}
+          action={{
+            label: "Sign in",
+            run: async () => {
+              try {
+                await window.api.extensions.authenticate(extId);
+                removeExtensionAuthRequired(extId);
+              } catch (err) {
+                console.error(`[Auth] Extension auth failed for ${extId}:`, err);
+              }
+            },
+          }}
+          onDismiss={() => removeExtensionAuthRequired(extId)}
+        >
+          <strong>{displayName}</strong> is signed out
+        </Banner>
+      ))}
+      {[...agentAuthRequired.entries()].map(([providerId, { displayName, message }]) => (
+        <Banner
+          key={`agent-auth-${providerId}`}
+          action={{
+            label: "Sign in",
+            run: async () => {
+              try {
+                const result = (await window.api.agent.authenticate(providerId)) as
+                  | { success: boolean; data?: { success: boolean } }
+                  | undefined;
+                if (result?.success && result?.data?.success) {
+                  removeAgentAuthRequired(providerId);
+                }
+              } catch (err) {
+                console.error(`[Auth] Agent auth failed for ${providerId}:`, err);
+              }
+            },
+          }}
+          onDismiss={() => removeAgentAuthRequired(providerId)}
+        >
+          <strong>{displayName}</strong> is signed out
+        </Banner>
+      ))}
+    </>
+  );
+
+  // What just happened, most of it with a way to undo it
+  const notices = (
+    <>
+      <UndoSendToast />
+      <UndoActionToast />
+      <NoticeToast />
+      <DraftEditLearnedToast />
+      <AnalysisOverrideLearnedToast />
+      <GlobalErrorToast />
+    </>
+  );
+
   return (
     <div className="h-screen flex flex-col exo-app-bg relative">
       {/* First on the page, which FindBar relies on to leave itself out of the count */}
@@ -1665,19 +1746,10 @@ export default function App() {
         </div>
       )}
 
-      {/* The new look has this in its top bar */}
+      {/* The new look says this under its list */}
       {inboxDesign === "classic" && <OfflineBanner />}
 
       {/* Titlebar */}
-      {inboxDesign === "new" && (
-        <TopBar
-          isChecking={isFetching || isSyncing}
-          hasCheckFailed={currentSyncStatus === "error" && !isCurrentAccountExpired}
-          onCheckMail={() => void handleRefresh()}
-          onSwitchAccount={handleAccountSwitch}
-          onShowShortcuts={() => setShowShortcuts(true)}
-        />
-      )}
       {inboxDesign === "classic" && (
         <div className="titlebar-drag h-16 exo-elevated flex items-center justify-between px-5">
           <div className="flex items-center space-x-6">
@@ -2005,80 +2077,27 @@ export default function App() {
         </div>
       )}
 
-      {/* Things that have stopped working */}
-      {expiredAccounts.map((account) => (
-        <Banner
-          key={`auth-${account.id}`}
-          action={
-            reauthingAccountId === account.id
-              ? { label: "Cancel", run: handleCancelReauth }
-              : {
-                  label: "Sign in again",
-                  run: () => handleReauth(account.id),
-                  isDisabled: reauthingAccountId !== null,
-                }
-          }
-        >
-          <strong>{account.email}</strong> is signed out.{" "}
-          {reauthingAccountId === account.id
-            ? "Finish signing in from your browser."
-            : "New mail won’t come in until you sign in."}
-        </Banner>
-      ))}
-      {aiProblem && (
-        <Banner action={{ label: "Open AI settings", run: () => setShowSettings(true, "agents") }}>
-          <strong>AI features are off.</strong> {aiProblem}
-        </Banner>
-      )}
-      {[...extensionAuthRequired.entries()].map(([extId, { displayName, message }]) => (
-        <Banner
-          key={`ext-auth-${extId}`}
-          action={{
-            label: "Sign in",
-            run: async () => {
-              try {
-                await window.api.extensions.authenticate(extId);
-                removeExtensionAuthRequired(extId);
-              } catch (err) {
-                console.error(`[Auth] Extension auth failed for ${extId}:`, err);
-              }
-            },
-          }}
-          onDismiss={() => removeExtensionAuthRequired(extId)}
-        >
-          <strong>{displayName}</strong> needs you to sign in. {message}
-        </Banner>
-      ))}
-      {[...agentAuthRequired.entries()].map(([providerId, { displayName, message }]) => (
-        <Banner
-          key={`agent-auth-${providerId}`}
-          action={{
-            label: "Sign in",
-            run: async () => {
-              try {
-                const result = (await window.api.agent.authenticate(providerId)) as
-                  | { success: boolean; data?: { success: boolean } }
-                  | undefined;
-                if (result?.success && result?.data?.success) {
-                  removeAgentAuthRequired(providerId);
-                }
-              } catch (err) {
-                console.error(`[Auth] Agent auth failed for ${providerId}:`, err);
-              }
-            },
-          }}
-          onDismiss={() => removeAgentAuthRequired(providerId)}
-        >
-          <strong>{displayName}</strong> needs you to sign in. {message}
-        </Banner>
-      ))}
+      {inboxDesign === "classic" && banners}
 
       {/* Find bar (page-wide, works in any view mode) */}
       {isFindBarOpen && inboxDesign === "classic" && <FindBar />}
 
       {/* Main content */}
       <div className="flex-1 flex overflow-hidden">
-        {inboxDesign === "new" && <Inbox />}
+        {inboxDesign === "new" && (
+          <Inbox
+            isChecking={isFetching || isSyncing}
+            hasCheckFailed={currentSyncStatus === "error" && !isCurrentAccountExpired}
+            onCheckMail={() => void handleRefresh()}
+            onSwitchAccount={handleAccountSwitch}
+            messages={
+              <>
+                {banners}
+                {notices}
+              </>
+            }
+          />
+        )}
 
         {/* Search results view (shown when search is active and not viewing a specific email) */}
         {inboxDesign === "classic" && activeSearchQuery && viewMode !== "full" && (
@@ -2105,7 +2124,7 @@ export default function App() {
       <KeyboardHints />
 
       {/* Search Modal */}
-      <SearchBar isOpen={isSearchOpen} onClose={closeSearch} />
+      {inboxDesign === "classic" && <SearchBar isOpen={isSearchOpen} onClose={closeSearch} />}
 
       {/* Command Palette — mounted only while open, since it subscribes to the whole store */}
       {isCommandPaletteOpen && (
@@ -2134,17 +2153,13 @@ export default function App() {
       />
 
       {/* Keyboard Shortcuts Help */}
-      <ShortcutHelp isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
+      {inboxDesign === "classic" && (
+        <ShortcutHelp isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
+      )}
 
-      {/* Undo Toasts (send + archive/delete) + Draft Edit Learning */}
-      <div className="fixed bottom-4 left-4 z-50 flex flex-col gap-2">
-        <UndoSendToast />
-        <UndoActionToast />
-        <NoticeToast />
-        <DraftEditLearnedToast />
-        <AnalysisOverrideLearnedToast />
-        <GlobalErrorToast />
-      </div>
+      {inboxDesign === "classic" && (
+        <div className="fixed bottom-4 left-4 z-50 flex flex-col gap-2">{notices}</div>
+      )}
 
       {/* Global Snooze Menu Overlay — mounted only while open, since it subscribes to the whole store */}
       {showSnoozeMenu && <SnoozeOverlay />}

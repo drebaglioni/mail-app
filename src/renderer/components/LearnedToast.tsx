@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useAppStore } from "../store";
 
-/** Says for eight seconds what Exo has just learned from something the user did. */
+/** Says for eight seconds what the app has just learned from something the user did. */
 export function LearnedToast({
   learned,
   from,
@@ -36,7 +36,7 @@ export function LearnedToast({
     <div className="exo-toast" role="status">
       {promoted.length > 0 ? (
         <span title={promoted.map(({ content }) => content).join("\n")}>
-          From now on: {promoted[0].content}
+          Learned: {promoted[0].content}
           {promoted.length > 1 && ` (and ${promoted.length - 1} more)`}
         </span>
       ) : (
@@ -44,7 +44,7 @@ export function LearnedToast({
           Noticed {noted === 1 ? "a pattern" : `${noted} patterns`} in {from}
         </span>
       )}
-      <button onClick={showIt}>See it</button>
+      <button onClick={showIt}>View</button>
       <button onClick={onClose}>Dismiss</button>
     </div>
   );

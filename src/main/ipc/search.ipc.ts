@@ -18,6 +18,12 @@ const useFakeData = isTestMode || isDemoMode;
  * Build demo search results dynamically from DEMO_INBOX_EMAILS
  * so IDs match actual demo emails and clicks work correctly.
  */
+/** The passage around the words, the way the real search returns it. */
+function excerptAround(text: string, words: string): string {
+  const at = Math.max(0, text.toLowerCase().indexOf(words));
+  return text.substring(Math.max(0, at - 60), at + 90);
+}
+
 async function searchDemoEmails(query: string): Promise<SearchResult[]> {
   const { DEMO_INBOX_EMAILS } = await import("../demo/fake-inbox");
   const q = query.toLowerCase();
@@ -39,7 +45,7 @@ async function searchDemoEmails(query: string): Promise<SearchResult[]> {
     from: email.from,
     to: email.to,
     date: email.date,
-    snippet: email.snippet || stripHtmlForSearch(email.body).substring(0, 150),
+    snippet: excerptAround(stripHtmlForSearch(email.body), q),
     rank: 0,
   }));
 }

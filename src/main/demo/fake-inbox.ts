@@ -876,19 +876,19 @@ const RAW_DEMO_EXPECTED_ANALYSIS: Record<
   "demo-003": {
     needsReply: true,
     reason: "Direct question about availability and request for technical input",
-    wants: "Asks if you can make the Monday kickoff",
+    wants: "Confirm Monday kickoff",
     ask: "can you confirm your availability for a Monday kickoff?",
   },
   "demo-004": {
     needsReply: true,
     reason: "Technical questions requiring expertise, customer going live next week",
-    wants: "Has three questions about rate limits",
+    wants: "Answer 3 questions on rate limits",
     ask: "",
   },
   "demo-005": {
     needsReply: true,
     reason: "Action items with deadline, needs confirmation for exec review",
-    wants: "Needs three things from you before the exec review",
+    wants: "Review budget, headcount, timeline",
     ask: "",
   },
   "demo-006": { needsReply: false, reason: "Automated GitHub CI notification" },
@@ -897,32 +897,32 @@ const RAW_DEMO_EXPECTED_ANALYSIS: Record<
   "demo-009": {
     needsReply: true,
     reason: "Interview scheduling request requiring confirmation",
-    wants: "Needs your interview slot for next week",
+    wants: "Pick an interview time",
     ask: "Could you confirm which slot works for you?",
   },
   "demo-010": {
     needsReply: true,
     reason: "Personal lunch invitation, can respond when convenient",
-    wants: "Asks if you’re free for lunch this week",
+    wants: "Confirm lunch this week",
     ask: "Want to grab lunch this week?",
   },
   "demo-011": { needsReply: false, reason: "Automated calendar notification" },
   "demo-012": {
     needsReply: true,
     reason: "Production incident requiring immediate attention",
-    wants: "Needs you in the incident channel",
+    wants: "Join incident channel",
     ask: "Can you join the incident channel?",
   },
   "demo-meeting": {
     needsReply: true,
     reason: "Partnership discussion request with scheduling ask",
-    wants: "Asks for a 30-minute call next week",
+    wants: "Pick a time for a call",
     ask: "Would you have 30 minutes sometime next week for a quick call?",
   },
   "demo-inline-images": {
     needsReply: true,
     reason: "Design review request requiring feedback",
-    wants: "Wants your thoughts on the new landing page",
+    wants: "Review landing page",
     ask: "Please review and share your feedback:",
   },
   "demo-sent-reply-001": { needsReply: false, reason: "Sent by user - no reply needed" },
@@ -943,34 +943,34 @@ const RAW_DEMO_EXPECTED_ANALYSIS: Record<
   "demo-multi-006": {
     needsReply: true,
     reason: "Direct request for tooltip copy, release notes, and webinar date by EOD",
-    wants: "Wants the tooltip copy, release notes and webinar date",
+    wants: "Send copy, release notes, webinar date",
     ask: "we need your input on the tooltip copy, release notes, and webinar date. Can you respond by EOD?",
   },
   "demo-html-email": { needsReply: false, reason: "Product update newsletter, no action required" },
   "demo-casual-inbox": {
     needsReply: true,
     reason: "Casual friend asking about weekend plans",
-    wants: "Asks if you’re up for tacos on Friday",
+    wants: "Confirm tacos on Friday",
     ask: "yo you free friday?",
   },
   "demo-formal-inbox": {
     needsReply: true,
     reason: "Strategic advisory request with deadline from managing partner",
-    wants: "Wants your view on three plans by the end of next week",
+    wants: "Comment on 3 plans",
     ask: "I would be most grateful if you could provide your analysis by the end of next week, as we are preparing materials for the Board of Directors meeting scheduled for March 15th.",
   },
   "demo-intro-request": {
     needsReply: true,
     reason:
       "Direct request for 3 introductions — requires drafting individual intro emails to Garry, Jared, and Diana",
-    wants: "Wants introductions to Garry, Jared and Diana",
+    wants: "Introduce to Garry, Jared, Diana",
     ask: "Could you intro me to:",
   },
   "demo-intro": {
     needsReply: true,
     reason:
       "Introduction email — should reply to Tim and BCC Kevin (the introducer) to move him to BCC",
-    wants: "Introduced you to Tim, who builds AI infrastructure",
+    wants: "Reply to Tim Brady",
     ask: "",
   },
   "demo-ea-sched-001": {
@@ -985,13 +985,13 @@ const RAW_DEMO_EXPECTED_ANALYSIS: Record<
   "demo-ea-sched-004": {
     needsReply: true,
     reason: "David confirmed a time — but Claire (EA) is handling scheduling, user is just CC'd",
-    wants: "Asks Claire to move Wednesday’s call to Zoom",
+    wants: "Move Wednesday call to Zoom",
     ask: "",
   },
   "demo-ea-direct-001": {
     needsReply: true,
     reason: "Direct technical questions addressed to user requiring personal expertise",
-    wants: "Has three technical questions before Wednesday",
+    wants: "Answer 3 technical questions",
     ask: "",
   },
 };

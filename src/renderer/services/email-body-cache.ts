@@ -1,6 +1,5 @@
 import DOMPurify from "dompurify";
 import { replaceRemoteImageSources } from "../../shared/email-image-privacy";
-import { buildEmailPage, isDesigned, markQuote, type Ask } from "../inbox/email-page";
 
 /**
  * Checks if content appears to be HTML.
@@ -15,7 +14,7 @@ export function isHtmlContent(content: string): boolean {
  * Detects HTML that is essentially plain text in a minimal wrapper — the actual
  * line breaks are \n characters rather than <br>, <p>, or block-level elements.
  */
-function isPlainTextInHtml(html: string): boolean {
+export function isPlainTextInHtml(html: string): boolean {
   if (/<(?:br|p|blockquote|table|pre|h[1-6])[\s/>]/i.test(html)) return false;
   const divCount = (html.match(/<div[\s>]/gi) || []).length;
   if (divCount > 3) return false;
@@ -117,7 +116,7 @@ const LAYOUT_ATTR = [
   "type",
 ];
 
-const SANITIZE_CONFIG = {
+export const SANITIZE_CONFIG = {
   WHOLE_DOCUMENT: false,
   ALLOWED_TAGS: [
     "p",
@@ -277,14 +276,6 @@ function buildIframeHtml(
 </html>`;
 }
 
-/** Everything besides the email itself that changes how its text is drawn. */
-export interface BodyLook {
-  useLightMode: boolean;
-  allowRemoteImages?: boolean;
-  /** Set for the new look. */
-  newLook?: { isDarkWindow: boolean; ask?: Ask };
-}
-
 export type SanitizedResult =
   | {
       isHtml: true;
@@ -300,8 +291,8 @@ export type SanitizedResult =
  * document (DOMPurify output + CSS) so switching between emails doesn't
  * re-sanitize each time.
  *
- * The cache key covers the email id and its look — different themes produce
- * different CSS, so each variant is cached separately.
+ * Cache key: `${emailId}:${lightMode}` — different themes produce different CSS,
+ * so each theme variant is cached separately.
  */
 class EmailBodyCache {
   private cache = new Map<string, SanitizedResult>();
@@ -311,19 +302,24 @@ class EmailBodyCache {
     this.maxSize = maxSize;
   }
 
-  private makeKey(emailId: string, look: BodyLook): string {
-    return `${emailId}:${JSON.stringify(look)}`;
+  private makeKey(emailId: string, useLightMode: boolean, allowRemoteImages: boolean): string {
+    return `${emailId}:${useLightMode ? "l" : "d"}:${allowRemoteImages ? "remote" : "privacy"}`;
   }
 
   /**
    * Get cached sanitized HTML, or compute + cache it synchronously.
    *
-   * `body` isn't part of the key and is only used on cache miss to compute the
-   * result. This is correct because Gmail message bodies are immutable: the
-   * body for a given emailId never changes.
+   * The cache key is `emailId:lightMode` — `body` is only used on cache miss
+   * to compute the result. This is correct because Gmail message bodies are
+   * immutable: the body for a given emailId never changes.
    */
-  getOrCompute(emailId: string, body: string, look: BodyLook): SanitizedResult {
-    const key = this.makeKey(emailId, look);
+  getOrCompute(
+    emailId: string,
+    body: string,
+    useLightMode: boolean,
+    allowRemoteImages = false,
+  ): SanitizedResult {
+    const key = this.makeKey(emailId, useLightMode, allowRemoteImages);
     const cached = this.cache.get(key);
     if (cached !== undefined) {
       // Move to end for LRU freshness
@@ -332,7 +328,7 @@ class EmailBodyCache {
       return cached;
     }
 
-    const result = this.compute(body, look);
+    const result = this.compute(body, useLightMode, allowRemoteImages);
     this.set(key, result);
     return result;
   }
@@ -340,8 +336,8 @@ class EmailBodyCache {
   /**
    * Check if a result is already cached.
    */
-  has(emailId: string, look: BodyLook): boolean {
-    return this.cache.has(this.makeKey(emailId, look));
+  has(emailId: string, useLightMode: boolean, allowRemoteImages = false): boolean {
+    return this.cache.has(this.makeKey(emailId, useLightMode, allowRemoteImages));
   }
 
   /**
@@ -350,8 +346,13 @@ class EmailBodyCache {
    * Returns a cancel function so callers can clean up stale precompute requests
    * (e.g., in a useEffect cleanup when the user rapidly switches threads).
    */
-  precompute(emailId: string, body: string, look: BodyLook): () => void {
-    const key = this.makeKey(emailId, look);
+  precompute(
+    emailId: string,
+    body: string,
+    useLightMode: boolean,
+    allowRemoteImages = false,
+  ): () => void {
+    const key = this.makeKey(emailId, useLightMode, allowRemoteImages);
     if (this.cache.has(key)) return () => {};
 
     const useIdleCallback = typeof requestIdleCallback === "function";
@@ -359,12 +360,12 @@ class EmailBodyCache {
     const handle: number = useIdleCallback
       ? requestIdleCallback(() => {
           if (this.cache.has(key)) return;
-          const result = this.compute(body, look);
+          const result = this.compute(body, useLightMode, allowRemoteImages);
           this.set(key, result);
         })
       : window.setTimeout(() => {
           if (this.cache.has(key)) return;
-          const result = this.compute(body, look);
+          const result = this.compute(body, useLightMode, allowRemoteImages);
           this.set(key, result);
         }, 0);
 
@@ -414,7 +415,8 @@ class EmailBodyCache {
 
   private compute(
     body: string,
-    { useLightMode, allowRemoteImages = false, newLook }: BodyLook,
+    useLightMode: boolean,
+    allowRemoteImages: boolean,
   ): SanitizedResult {
     if (!isHtmlContent(body)) {
       return { isHtml: false, htmlContent: null };
@@ -425,19 +427,8 @@ class EmailBodyCache {
     const needsPreLine = isPlainTextInHtml(stripped);
     const clean = DOMPurify.sanitize(stripped, SANITIZE_CONFIG);
     const imageSafe = allowRemoteImages ? clean : replaceRemoteImageSources(clean, useLightMode);
-    if (!newLook) {
-      return { isHtml: true, htmlContent: buildIframeHtml(imageSafe, useLightMode, needsPreLine) };
-    }
+    const htmlContent = buildIframeHtml(imageSafe, useLightMode, needsPreLine);
 
-    const { ask, isDarkWindow } = newLook;
-    const htmlContent = buildEmailPage({
-      html: ask ? markQuote(imageSafe, ask.quote) : imageSafe,
-      theme: useLightMode ? "light" : "dark",
-      isDesigned: isDesigned(stripped, hasRichBackground(stripped)),
-      isCard: isDarkWindow && useLightMode,
-      keepNewlines: needsPreLine,
-      tone: ask?.tone,
-    });
     return { isHtml: true, htmlContent };
   }
 }

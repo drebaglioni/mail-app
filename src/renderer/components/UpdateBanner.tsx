@@ -52,17 +52,16 @@ export function UpdateBanner() {
   }
 
   if (isNewLook) {
-    if (status.state === "downloading") {
-      return <span role="status">Downloading update, {status.progress}%</span>;
-    }
-    return status.state === "available" ? (
-      <button onClick={handleDownload} title={`Version ${status.version}`}>
-        Download update
-      </button>
-    ) : (
-      <button onClick={handleInstall} title={`Version ${status.version}`}>
-        <b>Restart to update</b>
-      </button>
+    return (
+      <p className="inbox-status" role="status">
+        <span>
+          {status.state === "downloading"
+            ? `Downloading update, ${status.progress}%`
+            : `Version ${status.version}`}
+        </span>
+        {status.state === "available" && <button onClick={handleDownload}>Download</button>}
+        {status.state === "downloaded" && <button onClick={handleInstall}>Restart</button>}
+      </p>
     );
   }
 

@@ -1,8 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { getKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { useAppStore } from "../store";
-import { KeyList } from "../inbox/KeyList";
-import { shortcutGroups } from "../inbox/shortcuts";
 
 interface ShortcutHelpProps {
   isOpen: boolean;
@@ -35,7 +33,6 @@ function ShortcutSection({
 
 export function ShortcutHelp({ isOpen, onClose }: ShortcutHelpProps) {
   const keyboardBindings = useAppStore((s) => s.keyboardBindings);
-  const inboxDesign = useAppStore((s) => s.inboxDesign);
   const shortcuts = useMemo(() => getKeyboardShortcuts(keyboardBindings), [keyboardBindings]);
 
   // Handle Escape key to close
@@ -55,34 +52,6 @@ export function ShortcutHelp({ isOpen, onClose }: ShortcutHelpProps) {
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
-
-  if (inboxDesign === "new") {
-    return (
-      <div className="inbox-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-        <div
-          className="inbox-box inbox-shortcuts"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Keyboard shortcuts"
-        >
-          <div className="inbox-box-head">
-            <h2 className="inbox-box-title">Keyboard shortcuts</h2>
-            <button onClick={onClose}>
-              Close <kbd>Esc</kbd>
-            </button>
-          </div>
-          <div className="inbox-shortcut-groups">
-            {shortcutGroups(keyboardBindings).map(({ title, keys }) => (
-              <section key={title}>
-                <h3>{title}</h3>
-                <KeyList keys={keys} />
-              </section>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">

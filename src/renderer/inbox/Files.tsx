@@ -36,7 +36,7 @@ export function ReceivedFiles({
               {file.filename}
             </button>
             <span role="status">
-              {previewingIds.has(file.id) ? "Opening…" : formatFileSize(file.size)}
+              {previewingIds.has(file.id) ? "Opening" : formatFileSize(file.size)}
             </span>
             {file.attachmentId && (
               <button
@@ -44,7 +44,7 @@ export function ReceivedFiles({
                 onClick={() => void handleDownload(file)}
                 aria-label={`Save ${file.filename}`}
               >
-                {downloadingIds.has(file.id) ? "Saving…" : "Save"}
+                {downloadingIds.has(file.id) ? "Saving" : "Save"}
               </button>
             )}
           </li>

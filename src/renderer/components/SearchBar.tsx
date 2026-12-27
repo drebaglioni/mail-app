@@ -3,8 +3,6 @@ import { useAppStore } from "../store";
 import type { IpcResponse, DashboardEmail } from "../../shared/types";
 import { trackEvent } from "../services/posthog";
 import { mergeUniqueById, searchGmail } from "../utils/gmail-search";
-import { openFound } from "../inbox/actions";
-import { SearchBox } from "../inbox/SearchBox";
 
 type SearchResult = {
   id: string;
@@ -98,7 +96,6 @@ export function SearchBar({ isOpen, onClose }: SearchBarProps) {
     isOnline,
     setRemoteSearchResults,
     setRemoteSearchError,
-    inboxDesign,
   } = useAppStore();
 
   // Local results take precedence on dedupe (they have FTS5 ranking +
@@ -118,25 +115,13 @@ export function SearchBar({ isOpen, onClose }: SearchBarProps) {
 
   const openQuickResult = useCallback(
     (result: SearchResult) => {
-      if (inboxDesign === "new") {
-        openFound(result);
-        onClose();
-        return;
-      }
       setSelectedDraftId(null);
       setSelectedThreadId(result.threadId);
       setSelectedEmailId(result.id);
       setViewMode("full");
       onClose();
     },
-    [
-      inboxDesign,
-      onClose,
-      setSelectedDraftId,
-      setSelectedEmailId,
-      setSelectedThreadId,
-      setViewMode,
-    ],
+    [onClose, setSelectedDraftId, setSelectedEmailId, setSelectedThreadId, setViewMode],
   );
 
   // Focus input when opened
@@ -379,24 +364,6 @@ export function SearchBar({ isOpen, onClose }: SearchBarProps) {
       : "Enter to search all mail";
 
   if (!isOpen) return null;
-
-  if (inboxDesign === "new") {
-    return (
-      <SearchBox
-        query={query}
-        results={displayResults}
-        currentIndex={selectedIndex}
-        isSearching={isSearching || isSearchingRemote}
-        inputRef={inputRef}
-        renderSnippet={renderSnippet}
-        onType={setQuery}
-        onKeyDown={handleKeyDown}
-        onOpen={openQuickResult}
-        onSearchAll={performFullSearch}
-        onClose={onClose}
-      />
-    );
-  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center pt-24">

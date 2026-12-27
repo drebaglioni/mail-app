@@ -1,0 +1,183 @@
+import { createSelector } from "reselect";
+import { shallow } from "zustand/shallow";
+import type { DashboardEmail } from "../../shared/types";
+import { selectAdvanceThreads, useAppStore } from "../store";
+import { getSenderIdentity } from "../services/email-capsule";
+import { trackEvent } from "../services/posthog";
+import { selectSearchThreads } from "../utils/searchResults";
+import { closeThread, markReadSoon, threadAfter } from "./actions";
+
+type AppState = ReturnType<typeof useAppStore.getState>;
+
+/** Every email of the open conversation that the app holds, oldest first. */
+export const selectOpenEmails = createSelector(
+  [
+    (state: AppState) => state.emails,
+    (state: AppState) => state.sentEmails,
+    (state: AppState) => state.selectedThreadId,
+  ],
+  (emails, sentEmails, threadId) => {
+    if (!threadId) return [];
+    const found = new Map<string, DashboardEmail>();
+    // The inbox's copy last, because that is the one kept up to date
+    for (const list of [sentEmails, emails]) {
+      for (const email of list) if (email.threadId === threadId) found.set(email.id, email);
+    }
+    return [...found.values()].sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+  },
+  { memoizeOptions: { resultEqualityCheck: shallow } },
+);
+
+export function isStarred(emails: DashboardEmail[]): boolean {
+  return emails.some((email) => email.labelIds?.includes("STARRED"));
+}
+
+export type ReplyMode = "reply" | "reply-all" | "forward";
+
+/** The drafted reply in a conversation, and the email it is kept with. */
+export function findDraft(
+  emails: DashboardEmail[],
+  wanted?: ReplyMode,
+): { owner: DashboardEmail; mode: ReplyMode } | undefined {
+  const drafts = emails.flatMap((owner) => {
+    if (!owner.draft?.body) return [];
+    const { composeMode } = owner.draft;
+    const mode: ReplyMode =
+      composeMode === "reply" || composeMode === "forward" ? composeMode : "reply-all";
+    return [{ owner, mode }];
+  });
+  // A reply must not turn into a forward to someone else, or the reverse
+  if (wanted) return drafts.find(({ mode }) => (mode === "forward") === (wanted === "forward"));
+  return drafts.find(({ mode }) => mode !== "forward") ?? drafts[0];
+}
+
+/** Starts an answer to the open conversation, or goes on with the drafted one. */
+export function writeReply(mode?: ReplyMode): void {
+  const state = useAppStore.getState();
+  const emails = selectOpenEmails(state);
+  const target =
+    emails.find((email) => email.id === state.focusedThreadEmailId) ?? replyTarget(emails);
+  if (target) state.openCompose(mode ?? findDraft(emails)?.mode ?? "reply-all", target.id);
+}
+
+/** The email a reply goes to: the last one that isn't the user's own. */
+export function replyTarget(emails: DashboardEmail[]): DashboardEmail | undefined {
+  const received = emails.filter((email) => !isMine(email));
+  return (received.length > 0 ? received : emails).at(-1);
+}
+
+export function isOwnAddress(address: string): boolean {
+  const email = getSenderIdentity({ from: address }).email.toLowerCase();
+  return useAppStore.getState().accounts.some((account) => account.email.toLowerCase() === email);
+}
+
+export function isMine(email: DashboardEmail): boolean {
+  if (email.labelIds?.includes("SENT")) return true;
+  const account = useAppStore.getState().accounts.find(({ id }) => id === email.accountId);
+  return account?.email.toLowerCase() === getSenderIdentity(email).email.toLowerCase();
+}
+
+function removeOpenThread(
+  type: "archive" | "trash" | "block",
+  extra: { blockedSender?: string } = {},
+): void {
+  const state = useAppStore.getState();
+  const emails = selectOpenEmails(state);
+  const { selectedThreadId: threadId } = state;
+  const accountId = emails[0]?.accountId;
+  if (!threadId || !accountId) return;
+
+  const isSearching = state.activeSearchQuery !== null;
+  const next = threadAfter(
+    isSearching ? selectSearchThreads(state) : selectAdvanceThreads(state),
+    threadId,
+  );
+  if (isSearching) {
+    for (const { id } of emails) state.removeSearchResult(id);
+    if (next) state.addEmails(next.emails);
+  }
+  state.closeCompose();
+  state.removeEmailsAndAdvance(
+    emails.map((email) => email.id),
+    next?.threadId ?? null,
+    next?.latestEmail.id ?? null,
+  );
+  if (next) markReadSoon(next.threadId);
+  state.addUndoAction({
+    id: `${type}-${threadId}-${Date.now()}`,
+    type,
+    threadCount: 1,
+    accountId,
+    emails,
+    scheduledAt: Date.now(),
+    delayMs: 5000,
+    ...extra,
+  });
+}
+
+export function archiveOpenThread(): void {
+  removeOpenThread("archive");
+  trackEvent("email_archived", { thread_count: 1, source: "reader" });
+}
+
+export function deleteOpenThread(): void {
+  removeOpenThread("trash");
+  trackEvent("email_trashed", { thread_count: 1, source: "reader" });
+}
+
+/** Deletes the open email and everything else its sender sent, now and later. */
+export function blockSender(address: string): void {
+  removeOpenThread("block", { blockedSender: address.trim().toLowerCase() });
+}
+
+function changeLabels(
+  type: "mark-unread" | "star" | "unstar",
+  emails: DashboardEmail[],
+  change: (labels: string[]) => string[],
+): void {
+  const accountId = emails[0]?.accountId;
+  if (!accountId) return;
+  const { updateEmail, addUndoAction } = useAppStore.getState();
+  const previousLabels: Record<string, string[]> = {};
+  for (const email of emails) {
+    const labels = email.labelIds ?? ["INBOX"];
+    previousLabels[email.id] = labels;
+    updateEmail(email.id, { labelIds: change(labels) });
+  }
+  addUndoAction({
+    id: `${type}-${emails[0].threadId}-${Date.now()}`,
+    type,
+    threadCount: 1,
+    accountId,
+    emails,
+    scheduledAt: Date.now(),
+    delayMs: 5000,
+    previousLabels,
+  });
+}
+
+/** Marks it unread and closes it, since looking at it again would undo that. */
+export function markOpenThreadUnread(): void {
+  const state = useAppStore.getState();
+  const latest = selectOpenEmails(state).at(-1);
+  if (!latest) return;
+  closeThread();
+  if (!latest.labelIds?.includes("UNREAD")) {
+    changeLabels("mark-unread", [latest], (labels) => [...labels, "UNREAD"]);
+  }
+}
+
+export function toggleStar(): void {
+  const emails = selectOpenEmails(useAppStore.getState());
+  const latest = emails.at(-1);
+  if (!latest) return;
+  if (isStarred(emails)) {
+    changeLabels(
+      "unstar",
+      emails.filter((email) => email.labelIds?.includes("STARRED")),
+      (labels) => labels.filter((label) => label !== "STARRED"),
+    );
+  } else {
+    changeLabels("star", [latest], (labels) => [...labels, "STARRED"]);
+  }
+}

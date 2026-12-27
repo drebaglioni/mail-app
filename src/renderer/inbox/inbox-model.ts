@@ -1,10 +1,9 @@
 import type { EmailThread } from "../store";
 import { INBOX_TAB_ID, type AutomatedCategory, type InboxSplit } from "../../shared/types";
 import { threadMatchesSplit } from "../utils/split-conditions";
-import type { Ask } from "./email-page";
 import { pickKeyEmails, type KeyLabel } from "./key-email";
 
-export type MailGroupId = "good-to-know" | "replied" | AutomatedCategory;
+export type MailGroupId = "older" | "replied" | AutomatedCategory;
 export type MailGroup = { id: MailGroupId; label: string; threads: EmailThread[] };
 
 export type InboxModel = {
@@ -13,10 +12,12 @@ export type InboxModel = {
   activeTabId: string;
   needsYou: EmailThread[];
   keyEmails: Map<string, KeyLabel>;
-  /** Back from snooze, or automated but urgent, such as a declined card. */
-  worthALook: EmailThread[];
-  /** Mail Exo hasn't read yet. Kept in sight so a sorting failure hides nothing. */
-  unsorted: EmailThread[];
+  /**
+   * Worth a line of its own, though nobody is waiting: this week's mail from
+   * people, what came back from snooze, automated mail that is urgent, such as
+   * a declined card, and mail Exo hasn't sorted, so that a failure hides nothing.
+   */
+  others: EmailThread[];
   /** Everything that can wait, folded into one line per kind. */
   groups: MailGroup[];
   /** Mail in the open tab; empty while the inbox itself is open. */
@@ -26,34 +27,38 @@ export type InboxModel = {
 };
 
 const GROUPS: Array<{ id: MailGroupId; label: string }> = [
-  { id: "good-to-know", label: "Good to know" },
   { id: "notifications", label: "Notifications" },
   { id: "newsletters", label: "Newsletters" },
   { id: "orders", label: "Orders" },
   { id: "receipts", label: "Receipts" },
   { id: "travel", label: "Travel" },
-  { id: "other", label: "Other automated mail" },
-  { id: "replied", label: "You replied" },
+  { id: "other", label: "Automated" },
+  { id: "replied", label: "Replied" },
+  { id: "older", label: "Older" },
 ];
+const WEEK_MS = 7 * 86_400_000;
 
 /** Whether someone is waiting on the user. The one question the inbox is built on. */
 export function threadNeedsYou(thread: EmailThread): boolean {
   return thread.analysis?.needsReply === true && !thread.userReplied;
 }
 
-/** The sentence to highlight in the thread's last email, if one says what is wanted. */
-export function askIn(
-  thread: EmailThread | undefined,
-  keyEmails: Map<string, KeyLabel>,
-): Ask | undefined {
-  const quote = thread && threadNeedsYou(thread) && thread.analysis?.ask;
-  return quote ? { quote, tone: keyEmails.get(thread.threadId)?.tone } : undefined;
+/** The sentence in the thread's last email that says what is wanted, if one does. */
+export function askIn(thread: EmailThread | undefined): string | undefined {
+  return (thread && threadNeedsYou(thread) && thread.analysis?.ask) || undefined;
 }
 
-function groupIdFor(thread: EmailThread): MailGroupId {
-  if (thread.userReplied) return "replied";
-  if (thread.analysis?.senderType !== "automated") return "good-to-know";
-  return thread.analysis.automatedCategory ?? "other";
+/** Where mail nobody is waiting on goes; null means a line of its own. */
+function groupIdFor(
+  { analysis, userReplied, latestReceivedDate }: EmailThread,
+  now: Date,
+): MailGroupId | null {
+  if (userReplied) return "replied";
+  if (!analysis) return null;
+  if (analysis.senderType === "automated") {
+    return analysis.priority === "high" ? null : (analysis.automatedCategory ?? "other");
+  }
+  return now.getTime() - latestReceivedDate < WEEK_MS ? null : "older";
 }
 
 export function buildInbox({
@@ -79,8 +84,7 @@ export function buildInbox({
   const sortedSplits = [...splits].sort((a, b) => a.order - b.order);
   const byTab = new Map<string, EmailThread[]>(sortedSplits.map((split) => [split.id, []]));
   const needsYou: EmailThread[] = [];
-  const worthALook: EmailThread[] = [];
-  const unsorted: EmailThread[] = [];
+  const others: EmailThread[] = [];
   const byGroup = new Map<MailGroupId, EmailThread[]>();
 
   const sinceReturn = (thread: EmailThread) =>
@@ -102,27 +106,17 @@ export function buildInbox({
       needsYou.push(thread);
       continue;
     }
-    if (returnedFromSnooze.has(thread.threadId)) {
-      worthALook.push(thread);
+    const isBack = returnedFromSnooze.has(thread.threadId);
+    if (!isBack && tabs.some((tab) => tab.exclusive || movedTo === tab.id)) continue;
+
+    const groupId = isBack ? null : groupIdFor(thread, now);
+    if (groupId === null) {
+      others.push(thread);
       continue;
     }
-    if (tabs.some((tab) => tab.exclusive || movedTo === tab.id)) continue;
-
-    const { analysis, userReplied } = thread;
-    if (!analysis && !userReplied) {
-      unsorted.push(thread);
-    } else if (
-      analysis?.senderType === "automated" &&
-      analysis.priority === "high" &&
-      !userReplied
-    ) {
-      worthALook.push(thread);
-    } else {
-      const groupId = groupIdFor(thread);
-      const group = byGroup.get(groupId);
-      if (group) group.push(thread);
-      else byGroup.set(groupId, [thread]);
-    }
+    const group = byGroup.get(groupId);
+    if (group) group.push(thread);
+    else byGroup.set(groupId, [thread]);
   }
 
   const keyEmails = pickKeyEmails(needsYou, now);
@@ -145,14 +139,12 @@ export function buildInbox({
     activeTabId: tabThreads && tabId !== null ? tabId : INBOX_TAB_ID,
     needsYou: needsYouByUrgency,
     keyEmails,
-    worthALook,
-    unsorted,
+    others,
     groups,
     tabThreads: tabThreads ?? [],
     visible: tabThreads ?? [
       ...needsYouByUrgency,
-      ...worthALook,
-      ...unsorted,
+      ...others,
       ...groups.flatMap((group) => (group.id === openGroup ? group.threads : [])),
     ],
   };

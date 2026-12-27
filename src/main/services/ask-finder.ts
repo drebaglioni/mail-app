@@ -13,13 +13,14 @@ const LONGEST_ASK = 400;
 const PROMPT = `Someone is about to open an email. Help them see at a glance what the sender wants from them.
 
 Return JSON only with this shape:
-{"wants": "Needs your signature on the office lease", "ask": "Could you sign the attached lease by Thursday?"}
+{"wants": "Sign the office lease", "ask": "Could you sign the attached lease by Thursday?"}
 
-wants: a line for their inbox. It stands next to the sender's name, so leave the name out.
-- Start with a verb, such as Wants, Needs, Asks, Has or Invited, and call the reader "you".
-- At most 10 everyday English words, whatever language the email is in. No full stop.
-- Name the thing itself ("the fourth quarter numbers"), not the kind of email ("a request for input").
-- If they want nothing, say what they are telling the reader.
+wants: what the reader has to do, for a narrow column next to the sender's name.
+- An instruction that starts with a verb, such as Send, Pick, Confirm, Approve, Answer, Review or Join.
+- 2 to 6 everyday English words, 40 characters at most, whatever language the email is in. No full stop and no "please".
+- Name the thing itself ("Send Q4 numbers"), not the kind of email ("Provide the requested input"). Leave out the sender's name.
+- If they want several things, name them if they fit ("Review budget and headcount"), or else count them ("Answer 3 questions on pricing").
+- If they want nothing, say what the email tells the reader in as few words ("Office closed Monday").
 
 ask: the sentence in the email that says so, so it can be highlighted.
 - Copy it word for word, from its first word to its last. Don't fix, shorten or translate it. Copy two sentences only if they follow each other and it takes both.

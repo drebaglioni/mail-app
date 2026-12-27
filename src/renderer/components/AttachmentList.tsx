@@ -364,13 +364,13 @@ export function AttachmentPreviewModal({
         >
           <div className="inbox-box-head">
             <h2 className="inbox-box-title">{attachment.filename}</h2>
-            <button autoFocus onClick={onClose}>
-              Close <kbd>Esc</kbd>
+            <button autoFocus onClick={onClose} title="Close (Esc)">
+              Close
             </button>
           </div>
           {isImage && <img src={dataUrl} alt={attachment.filename} />}
           {isPdf && <iframe src={dataUrl} title={attachment.filename} />}
-          {!isImage && !isPdf && <p>This kind of file can’t be shown here.</p>}
+          {!isImage && !isPdf && <p>No preview</p>}
         </div>
       </div>
     );

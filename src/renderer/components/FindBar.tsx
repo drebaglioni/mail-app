@@ -168,8 +168,8 @@ export function FindBar() {
           autoFocus
           value={query}
           onChange={(e) => handleInputChange(e.target.value)}
-          placeholder="Find words on this page"
-          aria-label="Find words on this page"
+          placeholder="Find"
+          aria-label="Find"
           data-testid="find-bar-input"
         />
         <span ref={matchCountRef} role="status" data-testid="find-bar-count" />
@@ -179,8 +179,8 @@ export function FindBar() {
         <button onClick={goNext} title="Enter">
           Next
         </button>
-        <button onClick={close}>
-          Close <kbd>Esc</kbd>
+        <button onClick={close} title="Close (Esc)">
+          Close
         </button>
       </div>
     );

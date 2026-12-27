@@ -7,6 +7,7 @@ import { openNextThread, openTab, setNeedsYou } from "../inbox/actions";
 import { AskBox, Choice } from "../inbox/AskBox";
 import { threadNeedsYou } from "../inbox/inbox-model";
 import { asPrinted } from "../inbox/KeyList";
+import { openPage } from "../inbox/page";
 
 // --- Action types ---
 
@@ -109,29 +110,39 @@ const CLASSIC_GROUPS: CommandGroup[] = [
 ].map((category) => ({ title: category, categories: [category] }));
 
 const NEW_LOOK_GROUPS: CommandGroup[] = [
-  { title: "This email", categories: ["Email Actions"] },
-  { title: "Writing", categories: ["Compose"] },
-  { title: "Your mail", categories: ["Navigation", "View", "Agents"] },
+  { title: "Email", categories: ["Email Actions"] },
+  { title: "Write", categories: ["Compose"] },
+  { title: "Go to", categories: ["Navigation", "View", "Agents"] },
   { title: "Settings", categories: ["Settings", "Appearance"] },
   { title: "Accounts", categories: ["Accounts"] },
 ];
 
 /** In the new look a command has the same name as its button. */
 const NEW_LOOK_NAMES: Record<string, string> = {
-  search: "Search your mail",
-  "compose-new": "Write an email",
-  "reply-all": "Reply to everyone",
-  reply: "Reply",
+  search: "Search",
+  "go-to-inbox": "Inbox",
+  "go-to-sent": "Sent",
+  "go-to-snoozed": "Snoozed",
+  "go-to-top": "First email",
+  "compose-new": "New",
+  "reply-all": "Reply all",
+  reply: "Reply to sender",
   forward: "Forward",
   archive: "Archive",
   trash: "Delete",
+  "discard-draft": "Discard draft",
+  "mark-unread": "Mark unread",
   snooze: "Snooze",
-  star: "Star or unstar",
-  "refresh-inbox": "Check for new mail",
+  move: "Move",
+  star: "Star",
+  "refresh-inbox": "Check mail",
   "open-settings": "Settings",
-  "show-shortcuts": "Keyboard shortcuts",
-  "instant-intro": "Reply to an introduction, moving them to Bcc",
-  "run-with-agents": "Ask the AI",
+  "show-shortcuts": "Shortcuts",
+  "theme-light": "Light",
+  "theme-dark": "Dark",
+  "theme-system": "Light or dark, like your Mac",
+  "instant-intro": "Reply all, introducer in Bcc",
+  "run-with-agents": "Ask AI",
 };
 
 /** Takes a thread off the screen. The new look then moves on to the next, like its E key does. */
@@ -426,7 +437,7 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
       },
       {
         id: "needs-you",
-        label: openThread && threadNeedsYou(openThread) ? "Not for me" : "Needs me",
+        label: openThread && threadNeedsYou(openThread) ? "No reply needed" : "Needs reply",
         category: "Email Actions",
         shortcut: "i",
         available: () => openThread !== undefined,
@@ -521,6 +532,10 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
         shortcut: "?",
         icon: ICONS.keyboard,
         execute: () => {
+          if (inboxDesign === "new") {
+            openPage("shortcuts");
+            return;
+          }
           // Dispatch a ? keypress to toggle shortcuts
           window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", bubbles: true }));
         },
@@ -901,7 +916,7 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
     return (
       <AskBox
         label="Commands"
-        placeholder="What do you want to do?"
+        placeholder="Command"
         currentIndex={selectedIndex}
         inputRef={inputRef}
         value={query}
@@ -929,7 +944,7 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
               })}
             </section>
           ))}
-          {groupedActions.length === 0 && <p>Nothing here does that</p>}
+          {groupedActions.length === 0 && <p>No results</p>}
         </div>
       </AskBox>
     );

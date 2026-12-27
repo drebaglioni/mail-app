@@ -1,51 +1,63 @@
-import { memo, type MouseEvent } from "react";
+import { memo, type MouseEvent, type ReactNode } from "react";
 import { HEURISTIC_ANALYSIS_REASON } from "../../shared/types";
-import type { EmailThread } from "../store";
+import { useAppStore, type EmailThread } from "../store";
 import { getSenderIdentity } from "../services/email-capsule";
 import { decodeHtmlEntities } from "../utils/decode-html-entities";
 import type { KeyLabel } from "./key-email";
+import { usePage } from "./page";
 import { shortDate } from "./short-date";
 
 /** What the sender wants. Until Exo has worked it out, the closest thing there is. */
 function wants({ analysis, latestReceivedEmail, subject }: EmailThread): string {
   if (analysis?.wants) return analysis.wants;
-  if (analysis && analysis.reason !== HEURISTIC_ANALYSIS_REASON) return analysis.reason;
+  if (analysis?.reason && analysis.reason !== HEURISTIC_ANALYSIS_REASON) return analysis.reason;
   return decodeHtmlEntities(latestReceivedEmail.snippet ?? subject);
 }
 
+/** One line of the list. Asks the store itself, so J and K redraw only two of them. */
 export const ThreadRow = memo(function ThreadRow({
   thread,
-  needsYou,
+  needsYou = false,
+  isQuiet = false,
   label,
-  isCurrent,
-  isChecked,
+  text,
   onClick,
 }: {
   thread: EmailThread;
   /** Says what they want instead of the subject. */
   needsYou?: boolean;
+  /** Set back a little, because nobody is waiting on it. */
+  isQuiet?: boolean;
   label?: KeyLabel;
-  isCurrent: boolean;
-  /** Leave out where rows can't be selected together. */
-  isChecked?: boolean;
+  /** Instead of what it would say, such as where a search found its words. */
+  text?: ReactNode;
   onClick: (thread: EmailThread, event: MouseEvent) => void;
 }) {
+  const { threadId } = thread;
+  const hasOtherPage = usePage((s) => s.page !== null);
+  const current = useAppStore((s) => {
+    if (s.selectedThreadId !== threadId) return undefined;
+    const isCovered =
+      hasOtherPage || s.selectedThreadIds.size > 0 || s.composeState?.mode === "new";
+    // While the page shows something else, this is only the place to go back to
+    return isCovered ? "step" : "true";
+  });
+  const isChecked = useAppStore((s) => s.selectedThreadIds.has(threadId));
+
   return (
     <button
       className="inbox-row"
-      data-thread-id={thread.threadId}
+      data-thread-id={threadId}
       data-tone={label?.tone}
+      data-unread={thread.isUnread}
+      data-quiet={isQuiet}
       data-checked={isChecked}
-      data-strong={needsYou || thread.isUnread}
-      aria-current={isCurrent}
+      aria-current={current}
       onClick={(event) => onClick(thread, event)}
     >
-      {isChecked !== undefined && <i className="inbox-check" aria-hidden="true" />}
       <b>{getSenderIdentity({ from: thread.displaySender }).name}</b>
-      {label ? <strong>{label.text}</strong> : <time>{shortDate(thread.latestReceivedDate)}</time>}
-      <span className={label ? "exo-mark" : undefined}>
-        {needsYou ? wants(thread) : decodeHtmlEntities(thread.subject)}
-      </span>
+      <span>{text ?? (needsYou ? wants(thread) : decodeHtmlEntities(thread.subject))}</span>
+      <time>{label?.text ?? shortDate(thread.latestReceivedDate)}</time>
     </button>
   );
 });

@@ -20,7 +20,7 @@ export function MoveMenu({ thread }: { thread: EmailThread }) {
         return (
           <MenuItem
             key={split.id}
-            hint={isHere && "Here now"}
+            isCurrent={isHere}
             isDisabled={isHere}
             onClick={() => move(split)}
           >

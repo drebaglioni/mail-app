@@ -21,7 +21,7 @@ export function AiAnswer({
   const wants = run.pendingConfirmation;
 
   return (
-    <div className="inbox-answer" aria-live="polite">
+    <div className="inbox-ai" aria-live="polite">
       <h3>{task.prompt}</h3>
       {said && (
         <div className="agent-markdown">
@@ -30,7 +30,7 @@ export function AiAnswer({
       )}
       {task.status === "running" && (
         <p role="status">
-          Working on it… <button onClick={onStop}>Stop</button>
+          Working <button onClick={onStop}>Stop</button>
         </p>
       )}
       {wants && (
@@ -44,13 +44,13 @@ export function AiAnswer({
           </button>
         </p>
       )}
-      {task.status === "cancelled" && <p>Stopped.</p>}
+      {task.status === "cancelled" && <p>Stopped</p>}
       {problem && (
         <p role="alert">
           {problem.message === "AGENT_AUTH_REQUIRED"
-            ? "The AI isn’t signed in. You can sign in under Settings, Agents."
-            : `That didn’t work. ${problem.message}`}{" "}
-          <button onClick={onRetry}>Try again</button>
+            ? "Not signed in. Sign in under Settings, Agents."
+            : problem.message}{" "}
+          <button onClick={onRetry}>Retry</button>
         </p>
       )}
     </div>

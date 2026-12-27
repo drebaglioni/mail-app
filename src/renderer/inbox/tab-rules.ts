@@ -74,12 +74,12 @@ function describeRule({ type, value, negate }: SplitCondition): string {
     case "to":
       return `${negate ? "Not to" : "To"} ${parts.join(", ")}`;
     case "subject":
-      return `Subject ${negate ? "doesn’t mention" : "mentions"} ${parts.map((part) => `“${part}”`).join(", ")}`;
+      return `Subject ${negate ? "without" : "with"} ${parts.join(", ")}`;
     case "category":
-      return `${negate ? "Nothing" : "Anything"} Exo sorts as ${parts.join(" or ")}`;
+      return `${negate ? "Not sorted as" : "Sorted as"} ${parts.join(", ")}`;
     case "label":
       return `${negate ? "Not labeled" : "Labeled"} ${parts.join(", ")}`;
     case "has_attachment":
-      return `${negate ? "No attachment" : "Has an attachment"} like ${parts.join(", ")}`;
+      return `${negate ? "No file" : "File"} named ${parts.join(", ")}`;
   }
 }

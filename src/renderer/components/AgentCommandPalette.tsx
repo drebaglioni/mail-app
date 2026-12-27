@@ -406,14 +406,8 @@ export function AgentCommandPalette({ isOpen, onClose }: AgentCommandPaletteProp
     const isTyping = query.trim() !== "";
     return (
       <AskBox
-        label="Ask the AI"
-        placeholder={
-          answered
-            ? "Ask something else"
-            : subject
-              ? "What should the AI do with this?"
-              : "What should the AI do?"
-        }
+        label="Ask AI"
+        placeholder="Ask AI"
         currentIndex={selectedIndex}
         inputRef={inputRef}
         value={query}
@@ -421,7 +415,7 @@ export function AgentCommandPalette({ isOpen, onClose }: AgentCommandPaletteProp
         onKeyDown={handleKeyDown}
         onClose={onClose}
       >
-        {subject && <p className="inbox-about">About “{subject}”</p>}
+        {subject && <p className="inbox-about">{subject}</p>}
         {answered && !isTyping ? (
           <AiAnswer
             task={answered}
@@ -445,7 +439,7 @@ export function AgentCommandPalette({ isOpen, onClose }: AgentCommandPaletteProp
             ))}
             {isTyping && (
               <Choice isCurrent onClick={() => void handleSubmit(query)}>
-                Ask “{query.trim()}”
+                {query.trim()}
               </Choice>
             )}
           </div>
