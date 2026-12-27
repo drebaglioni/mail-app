@@ -210,6 +210,11 @@
   -webkit-font-smoothing: antialiased;
 }
 
+[data-look="new"] ::selection {
+  background: var(--ink);
+  color: var(--bg);
+}
+
 /* One typeface: nothing falls back to the system's or to a code font */
 [data-look="new"] :is(.exo-heading, .exo-micro-label, .tiptap, .email-html-body, .font-mono),
 [data-look="new"] :is(code, kbd, pre, samp) {

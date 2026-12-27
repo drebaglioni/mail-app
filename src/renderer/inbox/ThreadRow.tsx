@@ -55,7 +55,7 @@ export const ThreadRow = memo(function ThreadRow({
       aria-current={current}
       onClick={(event) => onClick(thread, event)}
     >
-      <b>{getSenderIdentity({ from: thread.displaySender }).name}</b>
+      <b>{getSenderIdentity({ from: thread.displaySender }).name.split("@")[0]}</b>
       <span>{text ?? (needsYou ? wants(thread) : decodeHtmlEntities(thread.subject))}</span>
       <time>{label?.text ?? shortDate(thread.latestReceivedDate)}</time>
     </button>

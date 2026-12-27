@@ -15,11 +15,10 @@ import { useAppStore, type ComposeState, type RestoredDraft } from "../store";
 import { ComposeEditor } from "../components/ComposeEditor";
 import { useComposeForm } from "../hooks/useComposeForm";
 import { isInputFocused } from "../hooks/useKeyboardShortcuts";
-import { parseRecipientFirstNames } from "../utils/address-parsing";
 import { useNotice } from "./notice";
 import { AddressFields } from "./AddressFields";
 import { FilesToSend } from "./Files";
-import type { ReplyMode } from "./open-thread";
+import { namePeople, type ReplyMode } from "./open-thread";
 import { rememberRequest } from "./remember-request";
 import { RewriteMenu } from "./RewriteMenu";
 import { SendLaterMenu } from "./SendLaterMenu";
@@ -326,12 +325,7 @@ export function Reply({
     }
   };
 
-  const recipients = parseRecipientFirstNames(
-    [...form.to, ...form.cc].join(", "),
-    undefined,
-    names,
-  );
-  const count = form.to.length + form.cc.length + form.bcc.length;
+  const recipients = namePeople([...form.to, ...form.cc, ...form.bcc], names);
   const isBusy = form.isSending || form.isScheduling;
 
   return (
@@ -358,7 +352,7 @@ export function Reply({
             data-testid="inline-reply-summary"
           >
             <b>{isForward ? "Forward" : "You"}</b>
-            {count > 0 && <span>to {count > 2 ? `all ${count}` : recipients.join(", ")}</span>}
+            {recipients && <span>to {recipients}</span>}
           </button>
           <div className="inbox-writing">
             {isWriting ? (

@@ -4,6 +4,7 @@ import type { DashboardEmail } from "../../shared/types";
 import { selectAdvanceThreads, useAppStore } from "../store";
 import { getSenderIdentity } from "../services/email-capsule";
 import { trackEvent } from "../services/posthog";
+import { parseRecipientFirstNames } from "../utils/address-parsing";
 import { selectSearchThreads } from "../utils/searchResults";
 import { closeThread, markReadSoon, threadAfter } from "./actions";
 
@@ -39,9 +40,12 @@ export function findDraft(
   emails: DashboardEmail[],
   wanted?: ReplyMode,
 ): { owner: DashboardEmail; mode: ReplyMode } | undefined {
+  const ownLatest = Math.max(...emails.filter(isMine).map((email) => Date.parse(email.date)));
   const drafts = emails.flatMap((owner) => {
     if (!owner.draft?.body) return [];
-    const { composeMode } = owner.draft;
+    const { composeMode, status } = owner.draft;
+    // Answered since, maybe from a phone, so what Exo wrote would say it twice
+    if (status !== "edited" && ownLatest > Date.parse(owner.date)) return [];
     const mode: ReplyMode =
       composeMode === "reply" || composeMode === "forward" ? composeMode : "reply-all";
     return [{ owner, mode }];
@@ -69,6 +73,19 @@ export function replyTarget(emails: DashboardEmail[]): DashboardEmail | undefine
 export function isOwnAddress(address: string): boolean {
   const email = getSenderIdentity({ from: address }).email.toLowerCase();
   return useAppStore.getState().accounts.some((account) => account.email.toLowerCase() === email);
+}
+
+/** Who an email goes to, short enough for the column beside it. */
+export function namePeople(addresses: string[], names?: Map<string, string>): string {
+  const people = addresses.map((address) =>
+    // Without a name, what comes before the @ says enough
+    isOwnAddress(address)
+      ? "you"
+      : parseRecipientFirstNames(address, undefined, names)[0].split("@")[0],
+  );
+  return people.length > 3
+    ? `${people.slice(0, 2).join(", ")}, ${people.length - 2} more`
+    : people.join(", ");
 }
 
 export function isMine(email: DashboardEmail): boolean {

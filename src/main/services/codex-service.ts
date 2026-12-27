@@ -41,10 +41,10 @@ function isPlanLogin(statusText: string): boolean {
 /** What the user has to fix before Codex can run on their plan, or null if it can. */
 export function getCodexLoginProblem(auth: CodexAuthStatus): string | null {
   if (!auth.cliAvailable) {
-    return "Codex isn't installed. Install it, then run `codex login` and choose ChatGPT.";
+    return "Codex isn't installed. Install it, then run “codex login” and choose ChatGPT.";
   }
   if (!auth.authenticated) {
-    return "Codex isn't signed in with your ChatGPT plan. Run `codex login` and choose ChatGPT.";
+    return "Codex isn't signed in with your ChatGPT plan. Run “codex login” and choose ChatGPT.";
   }
   return null;
 }

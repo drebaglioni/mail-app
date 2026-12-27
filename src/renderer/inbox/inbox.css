@@ -36,22 +36,32 @@
   color: var(--ink);
 }
 
-/* Starts where the second column does, which also clears the window's buttons */
+/*
+ * Starts where the second column does. With many tabs it may start sooner, as
+ * long as it stays clear of the window's own buttons.
+ */
 .inbox-tabs {
   display: flex;
   flex: none;
   align-items: center;
   gap: 20px;
   height: 48px;
-  padding: 0 var(--side) 0 calc(var(--side) + var(--name) + 16px);
+  padding: 0 var(--side) 0 88px;
   color: var(--soft);
   white-space: nowrap;
 }
+.inbox-tabs::before {
+  content: "";
+  flex: 0 1000 calc(var(--side) + var(--name) + 16px - 88px);
+  margin-right: -20px;
+}
 .inbox-tabs > div {
+  position: relative;
   display: flex;
   gap: 20px;
   min-width: 0;
   overflow-x: auto;
+  container-type: scroll-state;
   scrollbar-width: none;
 }
 .inbox-tabs :is(button, input, textarea) {
@@ -68,7 +78,7 @@
 .inbox-tabs :is(button:hover, [aria-current="true"] b) {
   color: var(--ink);
 }
-.inbox-tabs :is(input, textarea) {
+.inbox-list .inbox-tabs :is(input, textarea) {
   flex: 1;
   min-width: 0;
   color: var(--ink);
@@ -201,14 +211,17 @@
 /* What the app has to say takes its own lines, so it never covers an email */
 .inbox-messages {
   flex: none;
+  color: var(--soft);
+}
+.inbox-messages:not(:empty) {
+  padding: 5px 0;
+  border-top: 1px solid var(--line);
 }
 :is(.inbox-status, .inbox-banner, .inbox-messages .exo-toast) {
   display: flex;
   align-items: baseline;
   gap: 16px;
-  padding: 9px var(--side);
-  border-top: 1px solid var(--line);
-  color: var(--soft);
+  padding: 4px var(--side);
 }
 .inbox-messages :is(.inbox-status > span, .inbox-banner > p, .exo-toast > span) {
   flex: 1;
@@ -289,7 +302,6 @@
   -webkit-line-clamp: 2;
 }
 .inbox-read {
-  container-type: scroll-state;
   grid-area: read;
   overflow-y: auto;
   padding: 12px calc(var(--edge) - 6px) 0 var(--edge);
@@ -301,6 +313,7 @@
 }
 /* Out of sight until the mouse is there. Its place is always kept free. */
 :is(.inbox-read, .inbox-answer) {
+  container-type: scroll-state;
   scrollbar-gutter: stable;
 }
 :is(.inbox-read, .inbox-answer)::-webkit-scrollbar {
@@ -312,17 +325,38 @@
 :is(.inbox-read, .inbox-answer):hover::-webkit-scrollbar-thumb {
   background: var(--line);
 }
-/* The line between the two, only while there is more of the email under it */
-.inbox-read::after {
+/* Fades out what goes on above and below, where a line would be cut in half */
+:is(.inbox-read, .inbox-answer)::before,
+:is(.inbox-read, .inbox-answer)::after {
   content: "";
   position: sticky;
-  bottom: 0;
+  z-index: 2;
   display: block;
-  height: 1px;
+  height: 32px;
+  pointer-events: none;
+}
+/* Chromium keeps what sticks out of the padding, hence the negative offsets */
+:is(.inbox-read, .inbox-answer)::before {
+  top: -12px;
+  height: 24px;
+  margin-bottom: -24px;
+}
+.inbox-answer::before {
+  top: -28px;
+}
+:is(.inbox-read, .inbox-answer)::after {
+  bottom: 0;
+  margin-top: -32px;
+}
+@container scroll-state(scrollable: top) {
+  :is(.inbox-read, .inbox-answer)::before {
+    background: linear-gradient(var(--bg) 15%, transparent);
+  }
 }
 @container scroll-state(scrollable: bottom) {
-  .inbox-read::after {
-    background: var(--line);
+  :is(.inbox-read, .inbox-answer)::after {
+    border-bottom: 1px solid var(--line);
+    background: linear-gradient(transparent, var(--bg) 85%);
   }
 }
 
@@ -366,6 +400,7 @@
 /* Who is writing stays in view while a long email goes by */
 article > .inbox-label {
   position: sticky;
+  z-index: 3;
   top: 0;
   align-self: start;
 }
@@ -433,6 +468,19 @@ article[data-designed="true"] {
 }
 article[data-designed="true"] > .inbox-label {
   position: static;
+  display: flex;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+article[data-designed="true"] > .inbox-label > button {
+  width: auto;
+}
+article[data-designed="true"] > .inbox-label > button:first-child {
+  display: flex;
+  gap: 16px;
+}
+article[data-designed="true"] b {
+  min-width: var(--label);
 }
 
 .inbox-files li {
@@ -664,6 +712,8 @@ article[data-designed="true"] > .inbox-label {
 }
 .inbox-page .exo-suggestions > * > span {
   color: inherit;
+  font-size: 13px;
+  line-height: 20px;
 }
 .inbox-page .exo-suggestions > :hover,
 .inbox-page .exo-suggestions > :not([class*="hover:"]) {

@@ -135,6 +135,7 @@ function Answer({
   request,
   accountId,
   accountEmail,
+  nameMap,
   onWrite,
   children,
 }: {
@@ -145,11 +146,11 @@ function Answer({
   request: ComposeState;
   accountId: string;
   accountEmail: string;
+  nameMap: Map<string, string>;
   onWrite: () => void;
   children: ReactNode;
 }) {
   const info = useReplyInfo(target, mode, accountId, accountEmail);
-  const nameMap = useMemo(() => buildNameMap(emails), [emails]);
   const found = findDraft(emails, mode);
   const owner = found?.owner;
   const saved = owner?.draft;
@@ -262,6 +263,7 @@ function Conversation({ emails }: { emails: DashboardEmail[] }) {
   const accountId = latest.accountId ?? "";
   const accountEmail =
     useAppStore((s) => s.accounts.find((account) => account.id === accountId)?.email) ?? "";
+  const nameMap = useMemo(() => buildNameMap(emails), [emails]);
   const thread = useAppStore(selectOpenThread);
   const snoozed = useAppStore((s) => s.snoozedThreads.get(latest.threadId));
   const compose = useAppStore((s) => s.composeState);
@@ -359,6 +361,7 @@ function Conversation({ emails }: { emails: DashboardEmail[] }) {
             email={email}
             isOpen={index + foldedCount >= start || openedIds.has(email.id)}
             ask={email.id === target.id ? ask : undefined}
+            names={nameMap}
             onOpen={handleOpen}
             onPreview={handlePreview}
           />
@@ -374,6 +377,7 @@ function Conversation({ emails }: { emails: DashboardEmail[] }) {
           request={isWriting ? compose : null}
           accountId={accountId}
           accountEmail={accountEmail}
+          nameMap={nameMap}
           // What is being answered, next to where the answer is written
           onWrite={() => showMark(readRef.current)}
         >

@@ -51,6 +51,7 @@ export function AddressFields({
       onChange={onChange}
       inputRef={ref}
       autoFocus={id === "to" && startsInTo}
+      picksFirst
       nameMap={names}
       onTab={next ? () => next.current?.focus() : onTabFromLast}
       onSuggestionSelected={form.handleSuggestionSelected}

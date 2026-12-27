@@ -2,7 +2,13 @@ import { Component, useEffect, useRef, type ErrorInfo, type ReactNode } from "re
 import { INBOX_TAB_ID } from "../../shared/types";
 import { useInboxData } from "../hooks/useInboxData";
 import { captureException } from "../services/posthog";
-import { isPlainList, selectInbox, useAppStore } from "../store";
+import {
+  isPlainList,
+  selectInbox,
+  selectSplitFilteredThreads,
+  useAppStore,
+  type EmailThread,
+} from "../store";
 import { showThread } from "./actions";
 import { InboxList } from "./InboxList";
 import { ListFoot } from "./ListFoot";
@@ -19,34 +25,36 @@ import { StatusLines } from "./StatusLines";
 import { TabBar } from "./TabBar";
 import { useInboxKeys } from "./use-inbox-keys";
 
+type State = ReturnType<typeof useAppStore.getState>;
+
+/** The first email of the list. In the inbox, only one that needs an answer. */
+function selectFirst(state: State): EmailThread | undefined {
+  if (isPlainList(state.currentSplitId)) return selectSplitFilteredThreads(state).threads[0];
+  const { activeTabId, needsYou, visible } = selectInbox(state);
+  return activeTabId === INBOX_TAB_ID ? needsYou[0] : visible[0];
+}
+
 /**
- * Opens the first email that needs an answer whenever the inbox is entered.
- * Once per visit, so closing an email leaves it closed. It stays unread, since
- * the user hasn't chosen to look at it yet.
+ * Opens the first email whenever a list is entered. Once per visit, so closing
+ * an email leaves it closed. It stays unread, since the user hasn't chosen to
+ * look at it yet.
  */
 function useOpenFirst(): void {
-  const accountId = useAppStore((s) => s.currentAccountId);
-  const splitId = useAppStore((s) => s.currentSplitId);
-  const first = useAppStore((s) => selectInbox(s).needsYou[0]);
-  const isInbox = useAppStore(
-    (s) =>
-      s.activeSearchQuery === null &&
-      selectInbox(s).activeTabId === INBOX_TAB_ID &&
-      !isPlainList(s.currentSplitId),
+  const first = useAppStore(selectFirst);
+  const visit = useAppStore((s) =>
+    s.activeSearchQuery === null ? `${s.currentAccountId}|${s.currentSplitId}` : null,
   );
-  const openedFor = useRef<string | null>(null);
+  const hasOpened = useRef(false);
 
   useEffect(() => {
-    if (!isInbox) {
-      openedFor.current = null;
-      return;
-    }
-    const visit = `${accountId}|${splitId}`;
-    if (!first || openedFor.current === visit) return;
-    openedFor.current = visit;
+    hasOpened.current = false;
+  }, [visit]);
+  useEffect(() => {
+    if (!first || visit === null || hasOpened.current) return;
+    hasOpened.current = true;
     const { selectedThreadId, composeState } = useAppStore.getState();
     if (!selectedThreadId && !composeState?.isOpen) showThread(first);
-  }, [isInbox, accountId, splitId, first]);
+  }, [visit, first]);
 }
 
 /** One email that can't be drawn shouldn't take the whole inbox down with it. */

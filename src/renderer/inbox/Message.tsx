@@ -3,12 +3,12 @@ import type { AttachmentMeta, DashboardEmail } from "../../shared/types";
 import { useAppStore } from "../store";
 import { getSenderIdentity } from "../services/email-capsule";
 import { getTrustedRemoteImageSender, trustRemoteImageSender } from "../services/trusted-images";
-import { parseRecipientFirstNames, splitAddressList } from "../utils/address-parsing";
+import { splitAddressList } from "../utils/address-parsing";
 import { decodeHtmlEntities } from "../utils/decode-html-entities";
 import { EmailText } from "./EmailText";
 import { ReceivedFiles } from "./Files";
 import { useNotice } from "./notice";
-import { isMine, isOwnAddress } from "./open-thread";
+import { isMine, namePeople } from "./open-thread";
 import { prepareEmail, type PreparedEmail } from "./prepare-email";
 import { shortDate } from "./short-date";
 
@@ -39,15 +39,10 @@ function recipientsOf({ to, cc }: DashboardEmail): string[] {
   return splitAddressList([to, cc].filter(Boolean).join(", "));
 }
 
-/** Who got it, in a few words. Nothing if it only went to the user. */
-function sentTo(email: DashboardEmail): string | null {
-  const people = recipientsOf(email);
-  if (people.length > 2) return `to ${people.length} people`;
-  const names = people.map((person) =>
-    // Without a name, what comes before the @ says enough
-    isOwnAddress(person) ? "you" : parseRecipientFirstNames(person)[0].split("@")[0],
-  );
-  return names.length === 0 || names.join() === "you" ? null : `to ${names.join(", ")}`;
+/** Nothing if it only went to the user. */
+function sentTo(email: DashboardEmail, names: Map<string, string>): string | null {
+  const people = namePeople(recipientsOf(email), names);
+  return people === "" || people === "you" ? null : `to ${people}`;
 }
 
 function Details({
@@ -90,12 +85,15 @@ export const Message = memo(function Message({
   email,
   isOpen,
   ask,
+  names,
   onOpen,
   onPreview,
 }: {
   email: DashboardEmail;
   isOpen: boolean;
   ask: string | undefined;
+  /** What people are called, by address, for headers that only have the address. */
+  names: Map<string, string>;
   onOpen: (id: string) => void;
   onPreview: (file: AttachmentMeta, data: string) => void;
 }) {
@@ -123,7 +121,7 @@ export const Message = memo(function Message({
   }
 
   const prepared = prepareMessage(email, ask, { pictures, quoted });
-  const recipients = sentTo(email);
+  const recipients = sentTo(email, names);
 
   const showPictures = () => {
     setPictures(true);

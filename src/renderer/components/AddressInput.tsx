@@ -21,7 +21,11 @@ interface AddressInputProps {
   onChipDragStart?: () => void;
   /** Called when a contact is selected from autocomplete, so the parent can track the name mapping */
   onSuggestionSelected?: (suggestion: ContactSuggestion) => void;
+  /** Lets Enter and Tab take the first suggestion, where they would add the half-typed name */
+  picksFirst?: boolean;
 }
+
+const COMPLETE_ADDRESS = /^\S+@\S+\.\S+$/;
 
 export function AddressInput({
   label,
@@ -36,6 +40,7 @@ export function AddressInput({
   onChipDrop,
   onChipDragStart,
   onSuggestionSelected,
+  picksFirst = false,
 }: AddressInputProps) {
   const [inputValue, setInputValue] = useState("");
   const [suggestions, setSuggestions] = useState<ContactSuggestion[]>([]);
@@ -72,7 +77,7 @@ export function AddressInput({
           );
           setSuggestions(filtered);
           setShowSuggestions(filtered.length > 0);
-          setSelectedIndex(-1);
+          setSelectedIndex(picksFirst && !COMPLETE_ADDRESS.test(trimmed) ? 0 : -1);
         }
       } catch {
         // Autocomplete is non-critical
@@ -80,7 +85,7 @@ export function AddressInput({
     }, 150);
 
     return () => clearTimeout(timer);
-  }, [inputValue, value]);
+  }, [inputValue, value, picksFirst]);
 
   // Scroll selected suggestion into view
   useEffect(() => {

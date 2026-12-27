@@ -38,9 +38,9 @@ typedStyles.replaceSync(`
     -webkit-box-decoration-break: clone;
     box-decoration-break: clone;
   }
-  :host-context(.dark) :where(*) { color: inherit !important; }
-  :host-context(.dark) :where(*:not(img, hr, mark)) { background-color: transparent !important; }
   mark, mark * { color: #000 !important; }
+  :host-context(.dark) :where(*:not(mark, mark *)) { color: inherit !important; }
+  :host-context(.dark) :where(*:not(img, hr, mark)) { background-color: transparent !important; }
 `);
 
 /** Brings the marked sentence into view, for an email too long to show all of it. */
