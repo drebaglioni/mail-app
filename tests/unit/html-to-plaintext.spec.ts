@@ -101,6 +101,12 @@ test.describe("htmlToPlainText", () => {
       expect(htmlToPlainText("&#99999999;")).toBe("\uFFFD");
     });
 
+    test("decodes accented letters", () => {
+      expect(htmlToPlainText("caf&eacute; M&uuml;ller &Ccedil;a gar&ccedil;on")).toBe(
+        "café Müller Ça garçon",
+      );
+    });
+
     test("unknown entity becomes space", () => {
       expect(htmlToPlainText("a&unknownthing;b")).toBe("a b");
     });

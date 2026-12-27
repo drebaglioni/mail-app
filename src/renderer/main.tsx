@@ -2,9 +2,12 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import App from "./App";
-import "@fontsource-variable/mona-sans/wdth.css";
+import "@fontsource-variable/libre-franklin/wght.css";
+import "@fontsource-variable/libre-franklin/wght-italic.css";
 import "./styles/index.css";
+import "./inbox/theme.css";
 import "./inbox/inbox.css";
+import "./inbox/screens.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {

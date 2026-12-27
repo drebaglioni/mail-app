@@ -1,0 +1,298 @@
+/*
+ * The screens around the inbox, in the new look: settings, snoozing, finding
+ * words and the messages above the mail. Their markup is shared with the
+ * classic look, so everything here is limited to the new one.
+ */
+
+/* Whatever floats over the window dims it lightly and never blurs it */
+[data-look="new"] [class*="bg-black/"] {
+  background: rgb(0 0 0 / 0.2);
+  backdrop-filter: none;
+}
+[data-look="new"].dark [class*="bg-black/"] {
+  background: rgb(0 0 0 / 0.5);
+}
+[data-look="new"] .exo-list-row-selected {
+  background: var(--sel);
+  box-shadow: none;
+}
+[data-look="new"] .exo-list-row-selected::before {
+  content: none;
+}
+
+/* Settings sit where the inbox does: sections in the list, one of them beside it */
+[data-look="new"] .exo-settings {
+  --list: clamp(300px, 34.7vw, 416px);
+  --gutter: 48px;
+  --measure: 640px;
+  display: grid;
+  grid-template: 52px minmax(0, 1fr) / var(--list) minmax(0, 1fr);
+}
+[data-look="new"] .exo-settings > .inbox-bar {
+  grid-column: 1 / -1;
+}
+.exo-settings-section {
+  display: block;
+  width: 100%;
+  padding: 5px 12px;
+  border-radius: 8px;
+  text-align: left;
+  cursor: default;
+}
+.exo-settings-section:hover {
+  background: var(--hover);
+}
+.exo-settings-section[data-active="true"] {
+  background: var(--sel);
+  font-weight: 600;
+}
+[data-look="new"] .exo-settings-body {
+  padding: 20px var(--gutter) 64px;
+  scrollbar-width: none;
+}
+[data-look="new"] .exo-settings-body > * {
+  max-width: var(--measure);
+  margin-inline: 0;
+}
+
+/*
+ * One title, one text size, and space instead of boxes. The fifteen sections
+ * were each built with their own classes, so these rules go by what a thing is.
+ */
+[data-look="new"] .exo-settings-body h2 {
+  margin-bottom: 4px;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 28px;
+}
+[data-look="new"] .exo-settings-body :is(h3, h4, h5, label) {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 20px;
+  text-transform: none;
+}
+[data-look="new"] .exo-settings-body label.shrink-0 {
+  font-weight: 400;
+}
+[data-look="new"] .exo-settings-body :is(.font-medium, .font-semibold, strong) {
+  color: var(--ink);
+}
+[data-look="new"] .exo-settings-body p {
+  color: var(--soft);
+  font-size: 14px;
+  line-height: 20px;
+}
+[data-look="new"] .exo-settings-body p.exo-text-primary {
+  color: var(--ink);
+}
+[data-look="new"] .exo-settings-body .list-inside {
+  padding-left: 18px;
+  list-style-position: outside;
+}
+[data-look="new"] .exo-settings-card {
+  margin-bottom: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+[data-look="new"]
+  .exo-settings-body
+  div:is(.rounded, .rounded-lg):is(.p-2, .p-3, .p-4, .p-6, .px-3, .px-4) {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+[data-look="new"] .exo-settings-body .rounded-lg.border.p-4 {
+  margin-bottom: 32px;
+}
+[data-look="new"] .exo-settings-body .divide-y > * {
+  padding: 12px 0;
+  border: 0;
+}
+/* A label on a name, and a dot beside a word that already says it */
+[data-look="new"] .exo-settings-body span.rounded {
+  padding: 0;
+  background: none;
+  color: var(--soft);
+  font-weight: 400;
+}
+[data-look="new"] .exo-settings-body .rounded-full:is(.w-1\.5, .w-2, .w-3):not([style]) {
+  display: none;
+}
+[data-look="new"] .exo-settings-body .rounded-full:is(.w-1\.5, .w-2, .w-3):not([style]) + * {
+  margin-left: 0;
+}
+[data-look="new"] .exo-settings-body :is(.uppercase, label p, label .exo-text-muted) {
+  color: var(--soft);
+  font-weight: 400;
+}
+
+/* Everything lines up on the left, whether a page is empty or ends in a button */
+[data-look="new"] .exo-settings-body .text-center {
+  padding-block: 0;
+  text-align: left;
+}
+[data-look="new"] .exo-settings-body .justify-end {
+  flex-direction: row-reverse;
+  gap: 20px;
+  justify-content: flex-end;
+}
+[data-look="new"] .exo-settings-body .justify-between {
+  gap: 24px;
+}
+[data-look="new"] .exo-settings-body .justify-between:has(> * > h2) {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  row-gap: 16px;
+}
+[data-look="new"] .exo-settings-body .justify-between > :has(> h2) {
+  flex: 1 1 300px;
+}
+
+[data-look="new"]
+  .exo-settings-body
+  :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+  padding: 7px 12px;
+  border: 1px solid var(--field);
+  border-radius: 8px;
+  background-color: var(--bg);
+  font-size: 14px;
+  line-height: 20px;
+}
+[data-look="new"] .exo-settings-body select:not([multiple]) {
+  padding-right: 36px;
+}
+[data-look="new"] .exo-settings-body :is(input, select, textarea):focus {
+  border-color: var(--ink);
+  box-shadow: none;
+}
+
+/* Buttons: black for the one that saves, outlined for the rest, words for the small ones */
+[data-look="new"] .exo-settings-body button {
+  flex: none;
+  white-space: nowrap;
+  cursor: default;
+}
+[data-look="new"]
+  .exo-settings-body
+  button:is(.border, .border-2, .text-white, [class*="bg-[var(--exo-bg-surface-soft)]"]):not(
+    .w-4,
+    [aria-pressed]
+  ) {
+  width: auto;
+  padding: 7px 15px;
+  border: 1px solid var(--field);
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+}
+[data-look="new"] .exo-settings-body button.text-white:not(.w-4, [aria-pressed]) {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
+  font-weight: 600;
+}
+[data-look="new"]
+  .exo-settings-body
+  button:not(
+    .border,
+    .border-2,
+    .text-white,
+    .exo-signal-tab,
+    [role="switch"],
+    [aria-pressed],
+    [class*="bg-[var(--exo-bg-surface-soft)]"],
+    .inline-flex
+  ) {
+  padding: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+[data-look="new"] .exo-settings-body button:disabled {
+  opacity: 0.4;
+}
+/* Pictures of a bin or a pencil become the word they stand for */
+[data-look="new"] .exo-settings-body button[title]:not(.w-4) > svg:only-child {
+  display: none;
+}
+[data-look="new"] .exo-settings-body button[title]:not(.w-4):has(> svg:only-child)::after {
+  content: attr(title);
+}
+[data-look="new"] .exo-settings-body .flex:has(> button[title] > svg:only-child) {
+  gap: 16px;
+}
+
+/* A few choices in a row, with the current one filled */
+[data-look="new"] .exo-settings-body .grid:has(> [aria-pressed]) {
+  display: flex;
+}
+[data-look="new"] :is(.exo-signal-tab, .exo-settings-body button[aria-pressed]) {
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--soft);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+}
+[data-look="new"] :is(.exo-signal-tab, .exo-settings-body button[aria-pressed]):hover {
+  color: var(--ink);
+}
+[data-look="new"]
+  :is(.exo-signal-tab[data-active="true"], .exo-settings-body button[aria-pressed="true"]) {
+  background: var(--sel);
+  color: var(--ink);
+}
+[data-look="new"] .exo-signal-tab::after,
+[data-look="new"] .exo-signal-chip::before {
+  content: none;
+}
+
+/* The first run looks like a page of settings, in the middle of the window */
+[data-look="new"] .exo-setup > .titlebar-drag {
+  height: 52px;
+  border: 0;
+}
+[data-look="new"] .exo-setup h1 {
+  font-size: 14px;
+  line-height: 20px;
+}
+[data-look="new"] .exo-setup > .exo-settings-body {
+  display: block;
+  padding: 12vh 24px 48px;
+}
+[data-look="new"] .exo-setup > .exo-settings-body > div {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+[data-look="new"] .exo-setup ol {
+  color: var(--ink);
+}
+[data-look="new"] .exo-setup .justify-center {
+  justify-content: flex-start;
+}
+[data-look="new"] .exo-setup label.border {
+  padding: 0;
+  border: 0;
+}
+
+@media (max-width: 1100px) {
+  [data-look="new"] .exo-settings {
+    --gutter: 32px;
+  }
+}

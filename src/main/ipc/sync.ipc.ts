@@ -25,6 +25,7 @@ import {
   deleteEmail,
   saveArchiveReady,
   saveAnalysis,
+  saveAsk,
   snoozeEmail,
   clearSnoozedEmails,
   saveCorrespondentProfile,
@@ -593,15 +594,7 @@ export function registerSyncIpc(): void {
             accountId: "default",
             analysis:
               dbEmail.analysis ??
-              (expectedAnalysis
-                ? {
-                    needsReply: expectedAnalysis.needsReply,
-                    reason: expectedAnalysis.reason,
-                    senderType: expectedAnalysis.senderType,
-                    automatedCategory: expectedAnalysis.automatedCategory,
-                    analyzedAt: Date.now(),
-                  }
-                : undefined),
+              (expectedAnalysis ? { ...expectedAnalysis, analyzedAt: Date.now() } : undefined),
             // Preserve draft data from DB (includes agentTaskId)
             draft: dbEmail.draft,
           };
@@ -711,6 +704,8 @@ export function registerSyncIpc(): void {
           analysis.senderType,
           analysis.automatedCategory,
         );
+        const { wants, ask } = analysis;
+        if (wants !== undefined && ask !== undefined) saveAsk(emailId, { wants, ask });
       }
 
       // Seed demo AI drafts so draft-edit learning can be tested
@@ -1591,15 +1586,7 @@ export function registerSyncIpc(): void {
             return {
               ...email,
               accountId: "default",
-              analysis: analysis
-                ? {
-                    needsReply: analysis.needsReply,
-                    reason: analysis.reason,
-                    senderType: analysis.senderType,
-                    automatedCategory: analysis.automatedCategory,
-                    analyzedAt: Date.now(),
-                  }
-                : undefined,
+              analysis: analysis ? { ...analysis, analyzedAt: Date.now() } : undefined,
             };
           });
         return { success: true, data: filtered };

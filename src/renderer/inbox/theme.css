@@ -1,0 +1,288 @@
+/*
+ * The new look, for every screen: one typeface in two weights, three text
+ * sizes, black on white. Highlighter is the only color, and it always marks
+ * something that someone wants from you. Red is kept for errors and deleting.
+ */
+[data-look="new"] {
+  --bg: #fff;
+  --ink: #000;
+  --soft: #6b6b6b;
+  --line: #e3e3e3;
+  --sel: #f0f0f0;
+  --hover: #f7f7f7;
+  --field: #8f8f8f;
+  --mark: #ececec;
+  --mark-due: #ffe83d;
+  --mark-sign: #ffb8d9;
+  --shadow: 0 12px 36px rgb(0 0 0 / 0.16);
+
+  /* What one-off Tailwind colors become (see tailwind.config.js) */
+  --white: 255 255 255;
+  --plain-50: 247 247 247;
+  --plain-100: 240 240 240;
+  --plain-200: 227 227 227;
+  --plain-300: 201 201 201;
+  --plain-400: 107 107 107;
+  --plain-500: 107 107 107;
+  --plain-600: 107 107 107;
+  --plain-700: 0 0 0;
+  --plain-800: 0 0 0;
+  --plain-900: 0 0 0;
+  --plain-950: 0 0 0;
+  --tone-50: 240 240 240;
+  --tone-100: 240 240 240;
+  --tone-200: 227 227 227;
+  --tone-300: 201 201 201;
+  --tone-400: 107 107 107;
+  --tone-500: 0 0 0;
+  --tone-600: 0 0 0;
+  --tone-700: 51 51 51;
+  --tone-800: 0 0 0;
+  --tone-900: 0 0 0;
+  --tone-950: 0 0 0;
+
+  --exo-bg-app: var(--bg);
+  --exo-bg-surface: var(--bg);
+  --exo-bg-elevated: var(--bg);
+  --exo-bg-surface-soft: var(--hover);
+  --exo-bg-surface-hover: var(--sel);
+  --exo-text-primary: var(--ink);
+  --exo-text-secondary: var(--soft);
+  --exo-text-muted: var(--soft);
+  --exo-text-inverse: var(--bg);
+  --exo-border-subtle: var(--line);
+  --exo-border-strong: var(--field);
+  --exo-accent: var(--ink);
+  --exo-accent-strong: rgb(var(--tone-700));
+  --exo-accent-soft: var(--sel);
+  --exo-acid: var(--ink);
+  --exo-acid-strong: var(--ink);
+  --exo-focus-ring: var(--ink);
+
+  --exo-priority-high-bg: var(--mark-due);
+  --exo-priority-high-text: #000;
+  --exo-priority-high-border: transparent;
+  --exo-priority-medium-bg: var(--sel);
+  --exo-priority-medium-text: var(--ink);
+  --exo-priority-medium-border: transparent;
+  --exo-priority-low-bg: var(--sel);
+  --exo-priority-low-text: var(--soft);
+  --exo-priority-low-border: transparent;
+  --exo-priority-done-bg: var(--sel);
+  --exo-priority-done-text: var(--soft);
+  --exo-priority-done-border: transparent;
+
+  --exo-capsule-bg: var(--bg);
+  --exo-capsule-chrome: var(--bg);
+  --exo-capsule-canvas: var(--bg);
+  --exo-capsule-canvas-solid: var(--bg);
+  --exo-capsule-card: transparent;
+  --exo-capsule-card-hover: var(--sel);
+  --exo-capsule-border: var(--line);
+  --exo-capsule-shadow: none;
+  --exo-capsule-glow: transparent;
+}
+
+[data-look="new"].dark {
+  --bg: #161616;
+  --ink: #f5f5f5;
+  --soft: #9b9b9b;
+  --line: #333;
+  --sel: #292929;
+  --hover: #1f1f1f;
+  --field: #6b6b6b;
+  --mark: #3a3a3a;
+  --mark-sign: #ffa9d0;
+  --shadow: 0 0 0 1px #333, 0 12px 36px rgb(0 0 0 / 0.6);
+
+  --white: 22 22 22;
+  --plain-50: 245 245 245;
+  --plain-100: 245 245 245;
+  --plain-200: 245 245 245;
+  --plain-300: 245 245 245;
+  --plain-400: 155 155 155;
+  --plain-500: 155 155 155;
+  --plain-600: 107 107 107;
+  --plain-700: 51 51 51;
+  --plain-800: 31 31 31;
+  --plain-900: 22 22 22;
+  --plain-950: 22 22 22;
+  --tone-50: 41 41 41;
+  --tone-100: 41 41 41;
+  --tone-200: 245 245 245;
+  --tone-300: 245 245 245;
+  --tone-400: 245 245 245;
+  --tone-500: 245 245 245;
+  --tone-600: 245 245 245;
+  --tone-700: 220 220 220;
+  --tone-800: 51 51 51;
+  --tone-900: 107 107 107;
+  --tone-950: 41 41 41;
+}
+
+/* The browser's own parts of a field, like the calendar on a date */
+[data-look="new"].dark :is(input, select, textarea) {
+  color-scheme: dark;
+}
+
+/* These stay dark whatever the theme, so white text on them has to stay white */
+[data-look="new"] :is(.bg-red-500, .bg-red-600, .bg-red-700) {
+  --white: 255 255 255;
+}
+
+[data-look="new"] body {
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    400 14px/20px "Libre Franklin Variable",
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* One typeface: nothing falls back to the system's or to a code font */
+[data-look="new"] :is(.exo-heading, .exo-micro-label, .tiptap, .email-html-body, .font-mono),
+[data-look="new"] :is(code, kbd, pre, samp) {
+  font-family: inherit;
+}
+
+/* Three sizes: 14 for the app, 16 for what people write, 22 for titles */
+[data-look="new"]
+  :is(
+    .text-xs,
+    .text-sm,
+    .exo-micro-label,
+    .text-\[9px\],
+    .text-\[10px\],
+    .text-\[11px\],
+    .text-\[15px\]
+  ) {
+  font-size: 14px;
+  line-height: 20px;
+}
+[data-look="new"] :is(.text-base, .text-lg) {
+  font-size: 16px;
+  line-height: 24px;
+}
+[data-look="new"] :is(.text-xl, .text-2xl) {
+  font-size: 22px;
+  line-height: 28px;
+  letter-spacing: -0.01em;
+}
+
+/* Two weights */
+[data-look="new"] :where(b, strong, th) {
+  font-weight: 600;
+}
+[data-look="new"] :is(.font-medium, .font-semibold, .font-bold) {
+  font-weight: 600;
+}
+[data-look="new"] .exo-micro-label {
+  font-weight: inherit;
+}
+[data-look="new"] .uppercase {
+  text-transform: none;
+}
+[data-look="new"] [class*="tracking-"] {
+  letter-spacing: normal;
+}
+
+/* Flat surfaces, one corner for controls, one shadow for what floats */
+[data-look="new"] :is(.rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl),
+[data-look="new"] :is(button, input, select, textarea).rounded {
+  border-radius: 8px;
+}
+[data-look="new"] :is(.shadow-lg, .shadow-xl, .shadow-2xl) {
+  box-shadow: var(--shadow);
+}
+[data-look="new"] :is(.exo-app-bg, .exo-elevated, .exo-settings-card, .exo-list-header) {
+  background: var(--bg);
+  box-shadow: none;
+}
+[data-look="new"] .exo-control-surface {
+  border-color: var(--line);
+  box-shadow: none;
+}
+[data-look="new"] .bg-\[var\(--exo-accent\)\],
+[data-look="new"] .exo-accent-bg {
+  color: var(--exo-text-inverse);
+}
+[data-look="new"] .exo-segment-btn {
+  border-radius: 8px;
+}
+[data-look="new"] .exo-segment-btn[data-active="true"] {
+  background: var(--sel);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: none;
+}
+[data-look="new"] :is(.exo-capsule-chip, .exo-capsule-icon-btn) {
+  border: 0;
+  background: var(--sel);
+  color: var(--ink);
+}
+[data-look="new"] :is(.exo-capsule-chip, .exo-capsule-icon-btn):hover {
+  background: var(--line);
+  transform: none;
+}
+[data-look="new"] .exo-capsule-command-sheet {
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+
+/* The same box as in the mail list; the tick is drawn, so it shows in the dark too */
+[data-look="new"] input[type="checkbox"]:not(.sr-only) {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--field);
+  border-radius: 4px;
+  background: var(--bg);
+}
+[data-look="new"] input[type="checkbox"]:not(.sr-only):checked {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+[data-look="new"] input[type="checkbox"]:not(.sr-only):checked::before {
+  content: "";
+  width: 9px;
+  height: 5px;
+  margin-bottom: 3px;
+  border: solid var(--bg);
+  border-width: 0 0 2px 2px;
+  transform: rotate(-45deg);
+}
+
+[data-look="new"] :is(input, textarea)::placeholder,
+[data-look="new"] .tiptap .is-empty::before {
+  color: var(--soft);
+  opacity: 1;
+}
+[data-look="new"] :focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+[data-look="new"] :is(input, textarea, .tiptap):focus-visible {
+  outline: 0;
+}
+
+/* The highlighter itself */
+.exo-mark {
+  margin-left: -5px;
+  padding: 0 5px;
+  border-radius: 3px 7px 4px 8px;
+  background: var(--mark);
+  color: inherit;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+[data-tone="due"] .exo-mark {
+  background: var(--mark-due);
+  color: #000;
+}
+[data-tone="sign"] .exo-mark {
+  background: var(--mark-sign);
+  color: #000;
+}

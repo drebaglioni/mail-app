@@ -298,7 +298,7 @@ export function ExtensionsTab() {
           disabled={isInstalling}
           className="px-4 py-2 text-sm font-medium text-white bg-[var(--exo-accent)] hover:bg-[var(--exo-accent-strong)] rounded-lg transition-colors disabled:opacity-50"
         >
-          {isInstalling ? "Installing..." : "Install Extension"}
+          {isInstalling ? "Installing..." : "Install extension"}
         </button>
       </div>
 
@@ -339,7 +339,7 @@ export function ExtensionsTab() {
                       )}
                       {ext.hasAgentProvider && (
                         <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-400">
-                          Agent Provider
+                          Agent provider
                         </span>
                       )}
                       {!ext.hasAgentProvider && (
@@ -386,7 +386,7 @@ export function ExtensionsTab() {
                     {ext.agentProviderManifest?.contributes?.settings && (
                       <div className="mt-3 border-t exo-border-subtle pt-3">
                         <h5 className="text-xs font-semibold exo-text-secondary uppercase tracking-wide mb-2">
-                          Provider Settings
+                          Provider settings
                         </h5>
                         <div className="space-y-2">
                           {ext.agentProviderManifest.contributes.settings.map(
@@ -596,7 +596,7 @@ export function ExtensionsTab() {
 
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Default Model
+                Default model
               </label>
               <input
                 type="text"
@@ -624,7 +624,7 @@ export function ExtensionsTab() {
                   setOllamaCloudTesting(false);
                 }}
               >
-                {ollamaCloudTesting ? "Testing..." : "Test Connection"}
+                {ollamaCloudTesting ? "Testing..." : "Test connection"}
               </button>
 
               <button
@@ -740,7 +740,7 @@ export function ExtensionsTab() {
                   setOpenclawTesting(false);
                 }}
               >
-                {openclawTesting ? "Testing..." : "Test Connection"}
+                {openclawTesting ? "Testing..." : "Test connection"}
               </button>
 
               <button
@@ -851,7 +851,7 @@ export function ExtensionsTab() {
         <p>
           Extensions are distributed as{" "}
           <code className="bg-[var(--exo-bg-surface-soft)] px-1 rounded">.zip</code> files. Click
-          "Install Extension" to select a file and install it. Packages can add sidebar panels,
+          "Install extension" to select a file and install it. Packages can add sidebar panels,
           email enrichment providers, and agent providers.
         </p>
         <p className="mt-2 exo-text-muted">

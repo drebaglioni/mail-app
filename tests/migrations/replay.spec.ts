@@ -268,7 +268,7 @@ test.describe("Migration replay + symmetry", () => {
           version: number;
         }
       ).version,
-    ).toBe(14);
+    ).toBe(NUMBERED_MIGRATIONS.length);
 
     db.close();
   });
@@ -305,6 +305,34 @@ test.describe("Migration replay + symmetry", () => {
       { email_id: "provisional", automated_category: null },
       { email_id: "semantic-other", automated_category: null },
       { email_id: "semantic-travel", automated_category: "travel" },
+    ]);
+    db.close();
+  });
+
+  test("v15 makes room for what the sender wants and keeps how emails were sorted", () => {
+    const db = freshDb();
+    db.exec(SCHEMA);
+    db.exec(`
+      ALTER TABLE analyses DROP COLUMN wants;
+      ALTER TABLE analyses DROP COLUMN ask;
+      CREATE TABLE schema_version (
+        version INTEGER NOT NULL UNIQUE,
+        applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      INSERT INTO schema_version (version) VALUES (14);
+      INSERT INTO emails
+        (id, thread_id, subject, from_address, to_address, body, date, fetched_at)
+      VALUES
+        ('kept', 't1', 'Lunch?', 'ana@example.com', 'user@example.com', '', '2026-08-01', 1);
+      INSERT INTO analyses (email_id, needs_reply, reason, analyzed_at)
+      VALUES ('kept', 1, 'Direct question', 1);
+    `);
+
+    runMigrations(db);
+
+    // Missing, not empty: empty would mean the AI looked and found nothing
+    expect(db.prepare("SELECT needs_reply, reason, wants, ask FROM analyses").all()).toEqual([
+      { needs_reply: 1, reason: "Direct question", wants: null, ask: null },
     ]);
     db.close();
   });

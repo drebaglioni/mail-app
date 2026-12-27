@@ -78,7 +78,8 @@ All IPC is `ipcMain.handle` / `ipcRenderer.invoke` (request-response). The chann
 1. PrefetchService queues unanalyzed emails after sync
 2. `EmailAnalyzer.analyze()` calls Claude via `AnthropicService.createMessage()`
 3. Returns `{ needs_reply, reason, priority }`, stored in `analyses` table
-4. Renderer reads analysis alongside email data
+4. If the email needs a reply, `findAsk()` gets one more answer: what the sender wants, in a line for the list, and the sentence that says so. The renderer highlights that sentence only if the email has those exact words
+5. Renderer reads analysis alongside email data
 
 ### Draft Generation
 1. Triggered by user ("Generate Draft") or auto-draft for high priority emails

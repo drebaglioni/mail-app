@@ -72,7 +72,11 @@ CREATE TABLE IF NOT EXISTS analyses (
   -- Fork-specific sender classification (see migration v8). Optional —
   -- the analyzer may leave these NULL for legacy rows.
   sender_type TEXT,
-  automated_category TEXT
+  automated_category TEXT,
+  -- What the sender wants, and the sentence that says so. NULL until the AI has
+  -- looked; ask is '' when no one sentence says it.
+  wants TEXT,
+  ask TEXT
 );
 
 -- Generated drafts

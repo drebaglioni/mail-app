@@ -78,6 +78,7 @@ const FEATURES: Record<string, FeatureRunner> = {
  * list into FEATURES.
  */
 const TODO_FEATURES = [
+  "ask-finder",
   "sender-lookup",
   "style-profiler",
   "analysis-edit-learner",

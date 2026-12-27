@@ -7,6 +7,19 @@ export const SAVE_EMAIL_SQL = `
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT archive_kept FROM emails WHERE id = ?), 0))
 `;
 
+// Not INSERT OR REPLACE, which would drop what the sender wants. An email's text
+// never changes, so that stays true however the email is sorted.
+export const SAVE_ANALYSIS_SQL = `
+  INSERT INTO analyses (email_id, needs_reply, reason, sender_type, automated_category, analyzed_at)
+  VALUES (?, ?, ?, ?, ?, ?)
+  ON CONFLICT(email_id) DO UPDATE SET
+    needs_reply = excluded.needs_reply,
+    reason = excluded.reason,
+    sender_type = excluded.sender_type,
+    automated_category = excluded.automated_category,
+    analyzed_at = excluded.analyzed_at
+`;
+
 export function writeThreadArchiveKeepOverride(
   db: DatabaseConnection,
   threadIds: readonly string[],

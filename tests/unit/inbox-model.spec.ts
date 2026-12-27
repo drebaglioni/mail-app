@@ -11,6 +11,7 @@ import {
   rulesFromWords,
   toTab as ruleTab,
   describeRules,
+  summarizeRules,
 } from "../../src/renderer/inbox/tab-rules";
 import { parseTabRules, starterTabs } from "../../src/main/services/tab-rules";
 
@@ -79,12 +80,13 @@ test.describe("new inbox", () => {
   });
 
   test("puts each email in one clear place", () => {
-    const { needsYou, goodToKnow, unsorted, groups, tabs } = inbox();
+    const { needsYou, worthALook, unsorted, groups, tabs } = inbox();
     expect(ids(needsYou)).toEqual(["ask", "receipt-question"]);
     // An urgent automated email gets its own line instead of being folded away
-    expect(ids(goodToKnow)).toEqual(["declined-card", "note"]);
+    expect(ids(worthALook)).toEqual(["declined-card"]);
     expect(ids(unsorted)).toEqual(["new"]);
     expect(groups.map((group) => [group.id, ids(group.threads)])).toEqual([
+      ["good-to-know", ["note"]],
       ["newsletters", ["newsletter"]],
     ]);
     // Needing an answer keeps it in the inbox and in its tab
@@ -108,10 +110,9 @@ test.describe("new inbox", () => {
       ]),
       currentSplitId: receiptsTab.id,
     });
-    const { tabThreads, goodToKnow, groups } = inbox();
+    const { tabThreads, groups } = inbox();
     expect(ids(tabThreads)).toEqual(["note", "receipt-question"]);
-    expect(ids(goodToKnow)).toEqual(["declined-card"]);
-    expect(groups.map((group) => group.id)).toContain("receipts");
+    expect(groups.map((group) => group.id)).toEqual(["newsletters", "receipts"]);
   });
 
   test("after the last person, the next email is not the next newsletter", () => {
@@ -169,6 +170,18 @@ test.describe("tab rules", () => {
       "Subject mentions “invoices”, “contracts”",
     ]);
     expect(rulesFromWords("all my mail")).toBeNull();
+  });
+
+  test("says a rule that leaves mail out as such", () => {
+    expect(
+      summarizeRules({
+        conditionLogic: "and",
+        conditions: [
+          { type: "from", value: "github.com" },
+          { type: "subject", value: "merged", negate: true },
+        ],
+      }),
+    ).toBe("From github.com, and subject doesn’t mention “merged”");
   });
 
   test("starter tabs give way to the user's own", () => {

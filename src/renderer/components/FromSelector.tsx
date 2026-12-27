@@ -51,7 +51,7 @@ export function FromSelector({
     const display = aliases[0]?.email ?? accountEmail;
     if (!display) return null;
     return (
-      <div className="flex items-center gap-2 py-1.5 border-b border-gray-200 dark:border-gray-700/50">
+      <div className="exo-address-line flex items-center gap-2 py-1.5 border-b border-gray-200 dark:border-gray-700/50">
         <label className="w-10 text-sm text-gray-500 dark:text-gray-400 flex-shrink-0">From</label>
         <span className="min-w-0 text-sm text-gray-900 dark:text-gray-100 truncate pl-1.5">
           {display}
@@ -79,7 +79,7 @@ export function FromSelector({
   return (
     <div
       ref={ref}
-      className="relative flex items-center gap-2 py-1.5 border-b border-[var(--exo-border-subtle)]"
+      className="exo-address-line relative flex items-center gap-2 py-1.5 border-b border-[var(--exo-border-subtle)]"
     >
       <label className="w-10 text-sm exo-text-muted flex-shrink-0">From</label>
       <div className="flex-1 flex flex-wrap items-center">
@@ -92,7 +92,7 @@ export function FromSelector({
         </button>
       </div>
       {open && (
-        <div className="absolute left-10 top-full mt-1 z-50 min-w-[280px] max-w-[400px] exo-elevated border exo-border-subtle rounded-lg shadow-lg py-1">
+        <div className="exo-suggestions absolute left-10 top-full mt-1 z-50 min-w-[280px] max-w-[400px] exo-elevated border exo-border-subtle rounded-lg shadow-lg py-1">
           {aliases.map((alias) => (
             <button
               key={alias.email}

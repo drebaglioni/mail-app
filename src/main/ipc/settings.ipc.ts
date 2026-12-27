@@ -195,6 +195,11 @@ export function getConfig(): Config {
   return config;
 }
 
+/** The close, minimize and zoom buttons, centered in each look's top bar. */
+export function windowButtonPosition({ inboxDesign }: Config): { x: number; y: number } {
+  return inboxDesign === "classic" ? { x: 15, y: 15 } : { x: 20, y: 20 };
+}
+
 /** Get the resolved modelConfig, falling back to defaults for any missing keys. */
 export function getModelConfig(): ModelConfig {
   const config = getConfig();
@@ -393,6 +398,12 @@ export function registerSettingsIpc(): void {
         }
       }
       getStore().set("config", newConfig);
+
+      if ("inboxDesign" in config && process.platform === "darwin") {
+        for (const window of BrowserWindow.getAllWindows()) {
+          window.setWindowButtonPosition(windowButtonPosition(newConfig));
+        }
+      }
 
       // If githubToken changed, propagate to auto-updater immediately
       if ("githubToken" in config) {

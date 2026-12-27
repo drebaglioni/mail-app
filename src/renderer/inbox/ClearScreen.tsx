@@ -1,44 +1,36 @@
 import { selectInbox, useAppStore } from "../store";
 import { getSenderIdentity } from "../services/email-capsule";
+import { KeyList } from "./KeyList";
 
-const MOST_BANDS = 7;
+const MOST_NAMES = 6;
 
 const KEYS = [
-  ["J  K", "Next and previous"],
-  ["⌘ ↵", "Send the reply"],
-  ["E", "Archive"],
-  ["H", "Snooze"],
-  ["I", "This needs me, or doesn’t"],
-  ["V", "Move to a tab"],
-  ["/", "Search"],
-  ["?", "Every shortcut"],
-] as const;
+  { key: "J K", description: "Next and previous" },
+  { key: "⌘↵", description: "Send the reply" },
+  { key: "E", description: "Archive" },
+  { key: "H", description: "Snooze" },
+  { key: "I", description: "This needs me, or doesn’t" },
+  { key: "V", description: "Move to a tab" },
+  { key: "/", description: "Search" },
+  { key: "?", description: "Every shortcut" },
+];
 
 /** What fills the reading side when no email is open. */
 export function ClearScreen() {
-  const inbox = useAppStore(selectInbox);
+  const { needsYou, unsorted, groups } = useAppStore(selectInbox);
   const hasEmails = useAppStore((s) => s.emails.length > 0);
   if (!hasEmails) return <section className="inbox-clear" />;
 
-  if (inbox.needsYou.length > 0) {
+  if (needsYou.length > 0 || unsorted.length > 0) {
     return (
       <section className="inbox-clear">
-        <dl className="inbox-keys">
-          {KEYS.map(([key, does]) => (
-            <div key={key}>
-              <dt>
-                <kbd>{key}</kbd>
-              </dt>
-              <dd>{does}</dd>
-            </div>
-          ))}
-        </dl>
+        <KeyList keys={KEYS} />
       </section>
     );
   }
 
   const today = new Date().toDateString();
-  const replied = inbox.groups.find((group) => group.id === "replied")?.threads ?? [];
+  const replied = groups.find((group) => group.id === "replied")?.threads ?? [];
   const names = [
     ...new Set(
       replied
@@ -46,28 +38,16 @@ export function ClearScreen() {
         .map((thread) => getSenderIdentity({ from: thread.displaySender }).name),
     ),
   ];
+  const listed =
+    names.length > MOST_NAMES
+      ? [...names.slice(0, MOST_NAMES), `${names.length - MOST_NAMES} more`]
+      : names;
 
   return (
     <section className="inbox-clear" data-testid="inbox-clear">
-      <div className="inbox-bands" aria-hidden={names.length === 0}>
-        {names.slice(0, MOST_BANDS).map((name, i) => (
-          <div
-            key={name}
-            style={{
-              animationDelay: `${i * 55}ms`,
-              backgroundColor: `color-mix(in oklch, var(--mark) ${100 - i * 11}%, var(--tint))`,
-            }}
-          >
-            <b>{name}</b>
-            you replied
-          </div>
-        ))}
-      </div>
       <h2>Nobody needs you right now</h2>
-      {names.length > 0 && (
-        <p>
-          You replied to {names.length} {names.length === 1 ? "person" : "people"} today.
-        </p>
+      {listed.length > 0 && (
+        <p>Today you replied to {new Intl.ListFormat(undefined).format(listed)}.</p>
       )}
     </section>
   );

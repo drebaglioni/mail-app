@@ -39,6 +39,24 @@ interface SettingsPanelProps {
   initialTab?: SettingsTab;
 }
 
+const SECTIONS: ReadonlyArray<{ id: SettingsTab; name: string }> = [
+  { id: "general", name: "General" },
+  { id: "accounts", name: "Accounts" },
+  { id: "blocked", name: "Blocked" },
+  { id: "calendar", name: "Calendar" },
+  { id: "splits", name: "Splits" },
+  { id: "snippets", name: "Snippets" },
+  { id: "signatures", name: "Signatures" },
+  { id: "prompts", name: "Prompts" },
+  { id: "style", name: "Writing style" },
+  { id: "assistant", name: "Executive assistant" },
+  { id: "memories", name: "AI memories" },
+  { id: "queue", name: "Queue" },
+  { id: "agents", name: "Agents" },
+  { id: "extensions", name: "Extensions" },
+  { id: "analytics", name: "Analytics" },
+];
+
 export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab ?? "general");
@@ -829,161 +847,88 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
     }
   };
 
-  return (
-    <div data-testid="settings-panel" className="h-screen flex flex-col exo-app-bg exo-scanline">
-      {/* Titlebar */}
-      <div className="titlebar-drag h-14 exo-elevated flex items-center justify-between px-5">
-        <div className="flex items-center space-x-5">
-          <div className="w-20" /> {/* Space for traffic lights */}
-          <h1 className="text-xl font-semibold exo-text-primary">Settings</h1>
-        </div>
-        <button
-          onClick={onClose}
-          aria-label="Close settings"
-          className="titlebar-no-drag p-2.5 text-[var(--exo-text-secondary)] hover:text-[var(--exo-text-primary)] hover:bg-[var(--exo-bg-surface-hover)] rounded-md transition-colors"
-        >
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M6 18L18 6M6 6l12 12"
-            />
-          </svg>
-        </button>
-      </div>
+  const isNewLook = inboxDesign === "new";
+  const sections = SECTIONS.map(({ id, name }) => (
+    <button
+      key={id}
+      onClick={() => setActiveTab(id)}
+      data-active={activeTab === id ? "true" : undefined}
+      className={
+        isNewLook
+          ? "exo-settings-section"
+          : "exo-signal-tab px-4 py-2 text-sm font-medium capitalize transition-colors focus:outline-none"
+      }
+    >
+      {id === "splits" && isNewLook ? "Tabs" : name}
+      {id === "queue" && prefetchProgress.status === "running" && (
+        <span className="ml-2 inline-flex items-center justify-center w-5 h-5 text-xs font-bold text-white bg-[var(--exo-accent)] rounded-full">
+          {prefetchProgress.queueLength}
+        </span>
+      )}
+    </button>
+  ));
 
-      {/* Tabs */}
-      <div className="exo-elevated">
-        <div className="exo-hide-scrollbar flex space-x-4 px-5 py-3 overflow-x-auto">
-          <button
-            onClick={() => setActiveTab("general")}
-            data-active={activeTab === "general" ? "true" : undefined}
-            className="exo-signal-tab px-4 py-2 text-sm font-medium transition-colors focus:outline-none"
-          >
-            General
-          </button>
-          <button
-            onClick={() => setActiveTab("accounts")}
-            data-active={activeTab === "accounts" ? "true" : undefined}
-            className="exo-signal-tab px-4 py-2 text-sm font-medium transition-colors focus:outline-none"
-          >
-            Accounts
-          </button>
-          <button
-            onClick={() => setActiveTab("blocked")}
-            data-active={activeTab === "blocked" ? "true" : undefined}
-            className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
-              activeTab === "blocked"
-                ? "bg-blue-100 dark:bg-blue-900/60 text-blue-800 dark:text-blue-300"
-                : "text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
-            }`}
-          >
-            Blocked
-          </button>
-          <button
-            onClick={() => setActiveTab("calendar")}
-            data-active={activeTab === "calendar" ? "true" : undefined}
-            className="exo-signal-tab px-4 py-2 text-sm font-medium transition-colors focus:outline-none"
-          >
-            Calendar
-          </button>
-          <button
-            onClick={() => setActiveTab("splits")}
-            data-active={activeTab === "splits" ? "true" : undefined}
-            className="exo-signal-tab px-4 py-2 text-sm font-medium transition-colors focus:outline-none"
-          >
-            {inboxDesign === "new" ? "Tabs" : "Splits"}
-          </button>
-          <button
-            onClick={() => setActiveTab("snippets")}
-            data-active={activeTab === "snippets" ? "true" : undefined}
-            className={`exo-signal-tab px-4 py-2 text-sm font-medium transition-colors focus:outline-none ${
-              activeTab === "snippets"
-                ? "text-[var(--exo-accent)]"
-                : "exo-text-secondary hover:text-[var(--exo-text-primary)]"
-            }`}
-          >
-            Snippets
-          </button>
-          <button
-            onClick={() => setActiveTab("signatures")}
-            data-active={activeTab === "signatures" ? "true" : undefined}
-            className="exo-signal-tab px-4 py-2 text-sm font-medium transition-colors focus:outline-none"
-          >
-            Signatures
-          </button>
-          <button
-            onClick={() => setActiveTab("prompts")}
-            data-active={activeTab === "prompts" ? "true" : undefined}
-            className="exo-signal-tab px-4 py-2 text-sm font-medium transition-colors focus:outline-none"
-          >
-            Prompts
-          </button>
-          <button
-            onClick={() => setActiveTab("style")}
-            data-active={activeTab === "style" ? "true" : undefined}
-            className="exo-signal-tab px-4 py-2 text-sm font-medium transition-colors focus:outline-none"
-          >
-            Writing Style
-          </button>
-          <button
-            onClick={() => setActiveTab("assistant")}
-            data-active={activeTab === "assistant" ? "true" : undefined}
-            className="exo-signal-tab px-4 py-2 text-sm font-medium transition-colors focus:outline-none"
-          >
-            Executive Assistant
-          </button>
-          <button
-            onClick={() => setActiveTab("memories")}
-            data-active={activeTab === "memories" ? "true" : undefined}
-            className="exo-signal-tab px-4 py-2 text-sm font-medium transition-colors focus:outline-none"
-          >
-            AI Memories
-          </button>
-          <button
-            onClick={() => setActiveTab("queue")}
-            data-active={activeTab === "queue" ? "true" : undefined}
-            className="exo-signal-tab px-4 py-2 text-sm font-medium transition-colors focus:outline-none"
-          >
-            Queue
-            {prefetchProgress.status === "running" && (
-              <span className="ml-2 inline-flex items-center justify-center w-5 h-5 text-xs font-bold text-white bg-[var(--exo-accent)] rounded-full">
-                {prefetchProgress.queueLength}
-              </span>
-            )}
-          </button>
-          <button
-            onClick={() => setActiveTab("agents")}
-            data-active={activeTab === "agents" ? "true" : undefined}
-            className="exo-signal-tab px-4 py-2 text-sm font-medium transition-colors focus:outline-none"
-          >
-            Agents
-          </button>
-          <button
-            onClick={() => setActiveTab("extensions")}
-            data-active={activeTab === "extensions" ? "true" : undefined}
-            className="exo-signal-tab px-4 py-2 text-sm font-medium transition-colors focus:outline-none"
-          >
-            Extensions
-          </button>
-          <button
-            onClick={() => setActiveTab("analytics")}
-            data-active={activeTab === "analytics" ? "true" : undefined}
-            className="exo-signal-tab px-4 py-2 text-sm font-medium transition-colors focus:outline-none"
-          >
-            Analytics
-          </button>
-        </div>
-      </div>
+  return (
+    <div
+      data-testid="settings-panel"
+      className="exo-settings h-screen flex flex-col exo-app-bg exo-scanline"
+    >
+      {isNewLook ? (
+        <>
+          <header className="inbox-bar titlebar-drag">
+            <div className="inbox-tools titlebar-no-drag">
+              <button onClick={onClose} aria-label="Close settings">
+                Done <kbd>Esc</kbd>
+              </button>
+            </div>
+          </header>
+          <nav className="inbox-list">
+            <div className="inbox-say">
+              <h1>Settings</h1>
+            </div>
+            <div className="inbox-scroll">{sections}</div>
+          </nav>
+        </>
+      ) : (
+        <>
+          {/* Titlebar */}
+          <div className="titlebar-drag h-14 exo-elevated flex items-center justify-between px-5">
+            <div className="flex items-center space-x-5">
+              <div className="w-20" /> {/* Space for traffic lights */}
+              <h1 className="text-xl font-semibold exo-text-primary">Settings</h1>
+            </div>
+            <button
+              onClick={onClose}
+              aria-label="Close settings"
+              className="titlebar-no-drag p-2.5 text-[var(--exo-text-secondary)] hover:text-[var(--exo-text-primary)] hover:bg-[var(--exo-bg-surface-hover)] rounded-md transition-colors"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M6 18L18 6M6 6l12 12"
+                />
+              </svg>
+            </button>
+          </div>
+
+          {/* Tabs */}
+          <div className="exo-elevated">
+            <div className="exo-hide-scrollbar flex space-x-4 px-5 py-3 overflow-x-auto">
+              {sections}
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto p-8 exo-app-bg">
+      <div className="exo-settings-body flex-1 overflow-y-auto p-8 exo-app-bg">
         {activeTab === "general" && (
           <div className="max-w-4xl space-y-7">
             <div>
-              <h2 className="text-xl font-semibold exo-text-primary mb-2">General Settings</h2>
-              <p className="exo-text-secondary mb-6">Configure how Exo generates draft replies.</p>
+              <h2 className="text-xl font-semibold exo-text-primary mb-2">General settings</h2>
+              <p className="exo-text-secondary mb-6">How Exo looks and behaves.</p>
 
               {/* Appearance / Theme Toggle */}
               <div className="exo-settings-card p-5 mb-6">
@@ -1050,7 +995,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                 <div className="exo-settings-card p-5 mb-6">
                   <div className="mb-4">
                     <h3 className="font-semibold exo-text-primary exo-micro-label">
-                      Inbox Density
+                      Inbox density
                     </h3>
                     <p className="text-sm exo-text-secondary mt-1">
                       Choose between the spacious default and a tighter power-user inbox.
@@ -1079,7 +1024,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
               <div className="exo-settings-card p-5 mb-6">
                 <div className="mb-4">
                   <h3 className="font-semibold exo-text-primary exo-micro-label">
-                    Keyboard Shortcuts
+                    Keyboard shortcuts
                   </h3>
                   <p className="text-sm exo-text-secondary mt-1">
                     Choose which keyboard shortcut preset to use. Gmail adds extra bindings like o,
@@ -1107,7 +1052,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
               {/* Undo Send */}
               <div className="exo-settings-card p-5 mb-6">
                 <div className="mb-4">
-                  <h3 className="font-semibold exo-text-primary exo-micro-label">Undo Send</h3>
+                  <h3 className="font-semibold exo-text-primary exo-micro-label">Undo send</h3>
                   <p className="text-sm exo-text-secondary mt-1">
                     Set a delay before emails are actually sent. During the delay you can click Undo
                     to cancel.
@@ -1138,7 +1083,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                 <div className="flex items-center justify-between">
                   <div className="pr-4">
                     <h3 className="font-semibold text-gray-900 dark:text-gray-100">
-                      Send &amp; Archive
+                      Send &amp; archive
                     </h3>
                     <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
                       When replying, sending also archives the conversation. New emails and forwards
@@ -1167,7 +1112,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
               <div className="exo-settings-card p-4 mb-6">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h3 className="font-semibold exo-text-primary">Default Mail App</h3>
+                    <h3 className="font-semibold exo-text-primary">Default mail app</h3>
                     <p className="text-sm exo-text-secondary mt-1">
                       Register Exo as the default handler for mailto: links. Clicking email links in
                       other apps will open a compose window here.
@@ -1224,11 +1169,11 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
               <div className="bg-white dark:bg-gray-800 p-4 rounded-lg border border-gray-200 dark:border-gray-600 mb-6">
                 <div className="mb-3">
                   <h3 className="font-semibold text-gray-900 dark:text-gray-100">
-                    Sender Lookup Search
+                    Sender lookup search
                   </h3>
                   <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
                     Which search backend to use when looking up info about email senders. The model
-                    used to parse the results is set below under <em>Sender Lookup</em> in AI
+                    used to parse the results is set below under <em>Sender lookup</em> in AI
                     Models.
                   </p>
                 </div>
@@ -1302,10 +1247,10 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
               {/* AI Models */}
               <div className="exo-settings-card p-4 mb-6">
                 <div className="mb-3">
-                  <h3 className="font-semibold exo-text-primary">AI Models</h3>
+                  <h3 className="font-semibold exo-text-primary">AI models</h3>
                   <p className="text-sm exo-text-secondary mt-1">
                     {aiProvider === "codex"
-                      ? "These only apply to the paid Claude API. ChatGPT uses the model in Agent Settings -> ChatGPT plan."
+                      ? "These only apply to the paid Claude API. ChatGPT uses the model you set under Agents."
                       : "Choose which Claude model to use for each feature. Haiku is fastest and cheapest, Opus is most capable."}
                   </p>
                 </div>
@@ -1313,42 +1258,42 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                   {[
                     {
                       key: "analysis" as const,
-                      label: "Email Analysis",
+                      label: "Email analysis",
                       description: "Triaging which emails need replies",
                     },
                     {
                       key: "drafts" as const,
-                      label: "Draft Generation",
+                      label: "Draft generation",
                       description: "Writing reply drafts",
                     },
                     {
                       key: "refinement" as const,
-                      label: "Draft Refinement",
+                      label: "Draft refinement",
                       description: "Improving drafts based on feedback",
                     },
                     {
                       key: "calendaring" as const,
-                      label: "Scheduling Detection",
+                      label: "Scheduling detection",
                       description: "Identifying calendar-related emails",
                     },
                     {
                       key: "archiveReady" as const,
-                      label: "Archive-Ready Analysis",
+                      label: "Archive-ready analysis",
                       description: "Detecting completed conversations",
                     },
                     {
                       key: "senderLookup" as const,
-                      label: "Sender Lookup",
+                      label: "Sender lookup",
                       description: "Web search for sender info",
                     },
                     {
                       key: "agentDrafter" as const,
-                      label: "Agent Drafter",
+                      label: "Agent drafter",
                       description: "Background auto-draft generation",
                     },
                     {
                       key: "agentChat" as const,
-                      label: "Agent Chat",
+                      label: "Agent chat",
                       description: "Interactive agent sidebar conversations",
                     },
                   ].map(({ key, label, description }) => {
@@ -1442,7 +1387,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                       }
                       className="px-4 py-2 text-sm font-medium rounded-lg transition-colors bg-[var(--exo-bg-surface-soft)] exo-text-secondary hover:bg-[var(--exo-bg-surface-hover)] border border-transparent disabled:opacity-50"
                     >
-                      {updateStatus?.state === "checking" ? "Checking..." : "Check for Updates"}
+                      {updateStatus?.state === "checking" ? "Checking..." : "Check for updates"}
                     </button>
                     {updateStatus?.state === "idle" && (
                       <span className="text-sm exo-text-secondary">
@@ -1530,7 +1475,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                         onClick={() => window.api.updates.install()}
                         className="px-3 py-1 text-sm font-medium text-white bg-green-600 dark:bg-green-500 hover:bg-green-700 dark:hover:bg-green-600 rounded transition-colors"
                       >
-                        Restart Now
+                        Restart now
                       </button>
                     </div>
                   )}
@@ -1538,7 +1483,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
 
                 <div>
                   <label className="block text-sm font-medium exo-text-secondary mb-1">
-                    GitHub Token
+                    GitHub token
                   </label>
                   <input
                     type="password"
@@ -1591,7 +1536,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
               <div className="exo-settings-card p-4 mb-6">
                 <div className="flex items-center justify-between mb-3">
                   <div>
-                    <h3 className="font-semibold exo-text-primary">Sender Lookup</h3>
+                    <h3 className="font-semibold exo-text-primary">Sender lookup</h3>
                     <p className="text-sm exo-text-secondary mt-1">
                       When generating a draft, search the web for information about the sender to
                       provide better context.
@@ -1633,7 +1578,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                 <div className="flex items-center justify-between mb-3">
                   <div>
                     <h3 className="font-semibold text-gray-900 dark:text-gray-100">
-                      Sync Drafts to Gmail
+                      Sync drafts to Gmail
                     </h3>
                     <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
                       Push AI-generated drafts to Gmail so they appear in other email clients.
@@ -1684,7 +1629,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                   disabled={isExportingLogs}
                   className="px-4 py-2 text-sm font-medium exo-text-secondary bg-[var(--exo-bg-surface-soft)] hover:bg-[var(--exo-bg-surface-hover)] rounded-lg transition-colors disabled:opacity-50"
                 >
-                  {isExportingLogs ? "Exporting..." : "Export Logs"}
+                  {isExportingLogs ? "Exporting..." : "Export logs"}
                 </button>
                 {exportLogsError && (
                   <p className="text-sm text-red-600 dark:text-red-400 mt-2">{exportLogsError}</p>
@@ -1698,7 +1643,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                   disabled={isSavingGeneral}
                   className="px-6 py-2 bg-[var(--exo-accent)] text-white text-sm font-medium rounded-lg hover:bg-[var(--exo-accent-strong)] transition-colors disabled:opacity-50"
                 >
-                  {isSavingGeneral ? "Saving..." : "Save Changes"}
+                  {isSavingGeneral ? "Saving..." : "Save changes"}
                 </button>
               </div>
             </div>
@@ -1708,7 +1653,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
         {activeTab === "accounts" && (
           <div className="max-w-3xl mx-auto space-y-6">
             <div>
-              <h2 className="text-lg font-semibold exo-text-primary mb-2">Connected Accounts</h2>
+              <h2 className="text-lg font-semibold exo-text-primary mb-2">Connected accounts</h2>
               <p className="exo-text-secondary mb-4">
                 Manage your connected Gmail accounts. You can add multiple accounts and switch
                 between them.
@@ -1724,7 +1669,8 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
               <div className="exo-settings-card divide-y divide-[var(--exo-border-subtle)] mb-6">
                 {accounts.length === 0 ? (
                   <div className="p-6 text-center exo-text-muted">
-                    No accounts connected. Click "Add Account" to connect your first Gmail account.
+                    No accounts connected. Click "Add Gmail account" to connect your first Gmail
+                    account.
                   </div>
                 ) : (
                   accounts.map((account) => (
@@ -1751,7 +1697,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                             onClick={() => handleSetPrimary(account.id)}
                             className="px-3 py-1.5 text-sm text-[var(--exo-accent)] hover:bg-[var(--exo-accent-soft)] rounded-lg transition-colors"
                           >
-                            Set as Primary
+                            Set as primary
                           </button>
                         )}
                         <button
@@ -1804,7 +1750,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                     <span>{addAccountPhase} — Click to cancel</span>
                   </span>
                 ) : (
-                  "+ Add Gmail Account"
+                  "Add Gmail account"
                 )}
               </button>
 
@@ -1825,7 +1771,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
         {activeTab === "calendar" && (
           <div className="max-w-3xl mx-auto space-y-6">
             <div>
-              <h2 className="text-lg font-semibold exo-text-primary mb-2">Calendar Visibility</h2>
+              <h2 className="text-lg font-semibold exo-text-primary mb-2">Calendar visibility</h2>
               <p className="exo-text-secondary mb-4">
                 Choose which calendars to show in the sidebar. Only visible calendars will have
                 their events displayed.
@@ -1913,7 +1859,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
         {activeTab === "signatures" && (
           <div className="max-w-3xl mx-auto space-y-6">
             <div>
-              <h2 className="text-lg font-semibold exo-text-primary mb-2">Email Signatures</h2>
+              <h2 className="text-lg font-semibold exo-text-primary mb-2">Email signatures</h2>
               <p className="exo-text-secondary mb-4">
                 Create and manage email signatures. The default signature is automatically appended
                 when composing new emails.
@@ -1952,7 +1898,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                   <div className="exo-settings-card divide-y divide-[var(--exo-border-subtle)] mb-6">
                     {signatures.length === 0 ? (
                       <div className="p-6 text-center exo-text-muted">
-                        No signatures yet. Click "Add Signature" to create one.
+                        No signatures yet. Click "Add signature" to create one.
                       </div>
                     ) : (
                       signatures.map((sig) => (
@@ -2013,7 +1959,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                     onClick={handleAddSignature}
                     className="w-full py-3 border-2 border-dashed exo-border-strong rounded-lg exo-text-secondary hover:border-[var(--exo-accent)] hover:text-[var(--exo-accent)] hover:bg-[var(--exo-accent-soft)] transition-colors"
                   >
-                    + Add Signature
+                    Add signature
                   </button>
                 </>
               )}
@@ -2023,7 +1969,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                 <div className="exo-settings-card p-6 space-y-4">
                   <div>
                     <label className="block text-sm font-medium exo-text-secondary mb-1">
-                      Signature Name
+                      Signature name
                     </label>
                     <input
                       type="text"
@@ -2038,7 +1984,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
 
                   <div>
                     <label className="block text-sm font-medium exo-text-secondary mb-1">
-                      Signature Content (HTML)
+                      Signature content (HTML)
                     </label>
                     <textarea
                       value={editingSignature.bodyHtml}
@@ -2046,7 +1992,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                         setEditingSignature({ ...editingSignature, bodyHtml: e.target.value })
                       }
                       rows={8}
-                      placeholder="<p>Best regards,<br>Your Name</p>"
+                      placeholder="<p>Best regards,<br>Your name</p>"
                       className="w-full p-3 border border-[var(--exo-border-strong)] rounded-lg text-sm font-mono resize-none focus:ring-2 focus:ring-[var(--exo-focus-ring)] focus:border-transparent"
                     />
                     <p className="text-xs exo-text-muted mt-1">
@@ -2136,7 +2082,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                       disabled={isSavingSignatures || !editingSignature.name.trim()}
                       className="px-6 py-2 bg-[var(--exo-accent)] text-white text-sm font-medium rounded-lg hover:bg-[var(--exo-accent-strong)] transition-colors disabled:opacity-50"
                     >
-                      {isSavingSignatures ? "Saving..." : "Save Signature"}
+                      {isSavingSignatures ? "Saving..." : "Save signature"}
                     </button>
                   </div>
                 </div>
@@ -2147,6 +2093,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
 
         {activeTab === "prompts" && (
           <div className="max-w-3xl mx-auto space-y-6">
+            {isNewLook && <h2>Prompts</h2>}
             {isLoading ? (
               <p className="exo-text-muted">Loading settings...</p>
             ) : (
@@ -2155,13 +2102,13 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <label className="block text-sm font-semibold exo-text-secondary">
-                      Analysis Prompt
+                      Analysis prompt
                     </label>
                     <button
                       onClick={handleResetAnalysis}
                       className="text-xs text-[var(--exo-accent)] hover:text-[var(--exo-accent-strong)]"
                     >
-                      Reset to Default
+                      Reset to default
                     </button>
                   </div>
                   <p className="text-xs exo-text-muted mb-2">
@@ -2181,13 +2128,13 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <label className="block text-sm font-semibold exo-text-secondary">
-                      Agent System Prompt
+                      Agent system prompt
                     </label>
                     <button
                       onClick={handleResetAgentDrafter}
                       className="text-xs text-[var(--exo-accent)] hover:text-[var(--exo-accent-strong)]"
                     >
-                      Reset to Default
+                      Reset to default
                     </button>
                   </div>
                   <p className="text-xs exo-text-muted mb-2">
@@ -2237,7 +2184,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                       disabled={isRerunningAll}
                       className="px-4 py-1.5 bg-orange-500 dark:bg-orange-600 text-white text-sm font-medium rounded-lg hover:bg-orange-600 dark:hover:bg-orange-700 transition-colors disabled:opacity-50"
                     >
-                      {isRerunningAll ? "Rerunning..." : "Rerun All Drafts"}
+                      {isRerunningAll ? "Rerunning..." : "Rerun all drafts"}
                     </button>
                     {rerunResult && (
                       <p
@@ -2253,13 +2200,13 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <label className="block text-sm font-semibold exo-text-secondary">
-                      Draft Writing Prompt
+                      Draft writing prompt
                     </label>
                     <button
                       onClick={handleResetDraft}
                       className="text-xs text-[var(--exo-accent)] hover:text-[var(--exo-accent-strong)]"
                     >
-                      Reset to Default
+                      Reset to default
                     </button>
                   </div>
                   <p className="text-xs exo-text-muted mb-2">
@@ -2279,13 +2226,13 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <label className="block text-sm font-semibold exo-text-secondary">
-                      Archive Ready Prompt
+                      Archive ready prompt
                     </label>
                     <button
                       onClick={handleResetArchiveReady}
                       className="text-xs text-[var(--exo-accent)] hover:text-[var(--exo-accent-strong)]"
                     >
-                      Reset to Default
+                      Reset to default
                     </button>
                   </div>
                   <p className="text-xs exo-text-muted mb-2">
@@ -2311,7 +2258,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                     disabled={isSaving}
                     className="px-6 py-2 bg-[var(--exo-accent)] text-white text-sm font-medium rounded-lg hover:bg-[var(--exo-accent-strong)] transition-colors disabled:opacity-50"
                   >
-                    {isSaving ? "Saving..." : "Save Changes"}
+                    {isSaving ? "Saving..." : "Save changes"}
                   </button>
                 </div>
               </>
@@ -2322,7 +2269,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
         {activeTab === "style" && (
           <div className="max-w-3xl mx-auto space-y-6">
             <div>
-              <h2 className="text-lg font-semibold exo-text-primary mb-2">Writing Style</h2>
+              <h2 className="text-lg font-semibold exo-text-primary mb-2">Writing style</h2>
               <p className="exo-text-secondary mb-4">
                 Drafts automatically include examples of your past emails to this recipient (or
                 similar recipients) so the AI can match your tone and formality. No manual indexing
@@ -2346,7 +2293,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <label className="block text-sm font-medium exo-text-secondary">
-                    Style Prompt
+                    Style prompt
                   </label>
                   <div className="flex items-center gap-3">
                     <button
@@ -2354,7 +2301,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                       disabled={isInferring}
                       className="text-xs text-[var(--exo-accent)] hover:underline disabled:opacity-50"
                     >
-                      {isInferring ? "Analyzing..." : "Learn My Style"}
+                      {isInferring ? "Analyzing..." : "Learn my style"}
                     </button>
                     <button
                       onClick={handleResetStylePrompt}
@@ -2386,7 +2333,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                   disabled={isSavingStyle}
                   className="px-6 py-2 bg-[var(--exo-accent)] text-white font-medium rounded-lg hover:bg-[var(--exo-accent-strong)] transition-colors disabled:opacity-50"
                 >
-                  {isSavingStyle ? "Saving..." : "Save Style Prompt"}
+                  {isSavingStyle ? "Saving..." : "Save style prompt"}
                 </button>
                 {styleSaved && <p className="text-sm text-green-600 dark:text-green-400">Saved.</p>}
               </div>
@@ -2398,7 +2345,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
           <div className="max-w-3xl mx-auto space-y-6">
             <div>
               <h2 className="text-lg font-semibold exo-text-primary mb-2">
-                Executive Assistant Integration
+                Executive assistant integration
               </h2>
               <p className="exo-text-secondary mb-4">
                 When enabled, Exo will automatically CC your executive assistant on emails that
@@ -2442,7 +2389,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                 <div className="space-y-4 mb-6">
                   <div>
                     <label className="block text-sm font-medium exo-text-secondary mb-1">
-                      EA Name
+                      EA name
                     </label>
                     <input
                       type="text"
@@ -2458,7 +2405,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
 
                   <div>
                     <label className="block text-sm font-medium exo-text-secondary mb-1">
-                      EA Email
+                      EA email
                     </label>
                     <input
                       type="email"
@@ -2482,7 +2429,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                   disabled={isSavingEA || eaSaved}
                   className="px-6 py-2 bg-[var(--exo-accent)] text-white text-sm font-medium rounded-lg hover:bg-[var(--exo-accent-strong)] transition-colors disabled:opacity-50"
                 >
-                  {isSavingEA ? "Saving..." : eaSaved ? "Saved!" : "Save Changes"}
+                  {isSavingEA ? "Saving..." : eaSaved ? "Saved!" : "Save changes"}
                 </button>
               </div>
             </div>
@@ -2505,7 +2452,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
           <div className="max-w-3xl mx-auto space-y-6">
             <div>
               <h2 className="text-lg font-semibold exo-text-primary mb-2">
-                Background Processing Queue
+                Background processing queue
               </h2>
               <p className="exo-text-secondary mb-4">
                 Monitor the background processing of email analysis, sender lookups, and draft
@@ -2592,7 +2539,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
 
                   <div>
                     <div className="flex justify-between text-sm mb-1">
-                      <span className="exo-text-secondary">Sender Profiles</span>
+                      <span className="exo-text-secondary">Sender profiles</span>
                       <span className="exo-text-primary font-medium">
                         {prefetchProgress.processed.senderProfile}
                       </span>
@@ -2609,7 +2556,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
 
                   <div>
                     <div className="flex justify-between text-sm mb-1">
-                      <span className="exo-text-secondary">Extension Enrichments</span>
+                      <span className="exo-text-secondary">Extension enrichments</span>
                       <span className="exo-text-primary font-medium">
                         {prefetchProgress.processed.extensionEnrichment}
                       </span>
@@ -2647,7 +2594,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                   prefetchProgress.agentDrafts.queued > 0 ||
                   prefetchProgress.agentDrafts.completed > 0) && (
                   <div className="exo-settings-card p-4">
-                    <h5 className="text-sm font-medium exo-text-primary mb-3">Agent Draft Queue</h5>
+                    <h5 className="text-sm font-medium exo-text-primary mb-3">Agent draft queue</h5>
                     <div className="flex gap-4 text-xs exo-text-muted mb-3">
                       <span className="flex items-center gap-1">
                         <span className="w-2 h-2 rounded-full bg-[var(--exo-accent)] animate-pulse" />
@@ -2722,11 +2669,11 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                     Other
                   </li>
                   <li>
-                    <strong>Sender Profiles:</strong> Looks up sender information for all inbox
+                    <strong>Sender profiles:</strong> Looks up sender information for all inbox
                     emails
                   </li>
                   <li>
-                    <strong>Extension Enrichments:</strong> Runs extension plugins to enrich email
+                    <strong>Extension enrichments:</strong> Runs extension plugins to enrich email
                     data
                   </li>
                   <li>
@@ -2742,7 +2689,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
         {activeTab === "agents" && (
           <div className="max-w-3xl mx-auto space-y-6">
             <div>
-              <h3 className="text-lg font-medium exo-text-primary mb-4">Agent Settings</h3>
+              <h2 className="text-lg font-medium exo-text-primary mb-4">Agent settings</h2>
               <p className="text-sm exo-text-muted mb-6">
                 Configure AI agent capabilities including browser automation.
               </p>
@@ -2750,10 +2697,12 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
 
             {/* Authentication */}
             <div className="exo-settings-card p-6">
-              <h4 className="text-base font-medium exo-text-primary mb-4">Authentication</h4>
+              {!isNewLook && (
+                <h4 className="text-base font-medium exo-text-primary mb-4">Authentication</h4>
+              )}
 
               <div className="mb-6">
-                <h5 className="text-sm font-medium exo-text-secondary mb-1">Default AI Provider</h5>
+                <h5 className="text-sm font-medium exo-text-secondary mb-1">Default AI provider</h5>
                 <p className="text-xs exo-text-muted mb-3">
                   ChatGPT runs on the plan you already pay for. If it isn&apos;t signed in, Exo
                   tells you and never switches to a paid key.
@@ -2761,6 +2710,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                 <div className="grid grid-cols-2 gap-2 mb-3">
                   <button
                     onClick={() => setAiProvider("codex")}
+                    aria-pressed={aiProvider === "codex"}
                     className={`px-3 py-2 rounded-lg text-sm border transition-colors ${
                       aiProvider === "codex"
                         ? "bg-[var(--exo-accent)] text-white border-[var(--exo-accent)]"
@@ -2771,6 +2721,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                   </button>
                   <button
                     onClick={() => setAiProvider("anthropic")}
+                    aria-pressed={aiProvider === "anthropic"}
                     className={`px-3 py-2 rounded-lg text-sm border transition-colors ${
                       aiProvider === "anthropic"
                         ? "bg-[var(--exo-accent)] text-white border-[var(--exo-accent)]"
@@ -2834,7 +2785,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
 
               {aiProvider === "anthropic" && (
                 <div className="mb-6">
-                  <h5 className="text-sm font-medium exo-text-secondary mb-1">Anthropic API Key</h5>
+                  <h5 className="text-sm font-medium exo-text-secondary mb-1">Anthropic API key</h5>
                   <p className="text-xs exo-text-muted mb-3">
                     Billed separately from any Claude subscription.
                   </p>
@@ -2871,7 +2822,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                       : "bg-[var(--exo-accent)] hover:bg-[var(--exo-accent-strong)]"
                   }`}
                 >
-                  {isSavingAiConfig ? "Saving..." : aiConfigSaved ? "Saved" : "Save AI Settings"}
+                  {isSavingAiConfig ? "Saving..." : aiConfigSaved ? "Saved" : "Save AI settings"}
                 </button>
               </div>
 
@@ -2948,7 +2899,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                     disabled={isLoggingIn}
                     className="px-4 py-2 bg-[var(--exo-bg-surface-soft)] exo-text-secondary text-sm font-medium rounded-lg hover:bg-[var(--exo-bg-surface-hover)] disabled:opacity-50 transition-colors"
                   >
-                    {isLoggingIn ? "Logging in..." : "Login with Claude Account"}
+                    {isLoggingIn ? "Logging in..." : "Log in with Claude account"}
                   </button>
 
                   {loginError && (
@@ -2967,7 +2918,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
             <div className="exo-settings-card p-6">
               <div className="flex items-center justify-between mb-4">
                 <div>
-                  <h4 className="text-base font-medium exo-text-primary">Browser Automation</h4>
+                  <h4 className="text-base font-medium exo-text-primary">Browser automation</h4>
                   <p className="text-sm exo-text-muted mt-1">
                     Allow agents to browse the web using Chrome DevTools Protocol. Requires Chrome
                     to be running with remote debugging enabled.
@@ -2991,7 +2942,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                 <div className="space-y-4 pt-4 border-t exo-border-subtle">
                   <div>
                     <label className="block text-sm font-medium exo-text-secondary mb-1">
-                      Chrome Debug Port
+                      Chrome debug port
                     </label>
                     <input
                       type="number"
@@ -3063,7 +3014,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
             {/* Custom MCP Servers */}
             <div className="exo-settings-card p-6">
               <div className="mb-4">
-                <h4 className="text-base font-medium exo-text-primary">Custom MCP Servers</h4>
+                <h4 className="text-base font-medium exo-text-primary">Custom MCP servers</h4>
                 <p className="text-sm exo-text-muted mt-1">
                   Add MCP servers to give the agent access to custom tools. Paste the JSON config
                   from your MCP server&apos;s docs.
@@ -3290,7 +3241,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                   }}
                   className="text-sm text-purple-600 dark:text-purple-400 hover:underline"
                 >
-                  {Object.keys(mcpServers).length > 0 ? "Edit MCP Config" : "+ Add MCP Server"}
+                  {Object.keys(mcpServers).length > 0 ? "Edit MCP config" : "Add MCP server"}
                 </button>
               )}
             </div>
@@ -3298,7 +3249,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
             {/* CLI Tools */}
             <div className="exo-settings-card p-6">
               <div className="mb-4">
-                <h4 className="text-base font-medium exo-text-primary">CLI Tools</h4>
+                <h4 className="text-base font-medium exo-text-primary">CLI tools</h4>
                 <p className="text-sm exo-text-muted mt-1">
                   Allow the agent to run specific CLI commands. Each command becomes a dedicated
                   tool the agent can call.
@@ -3368,7 +3319,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                   }
                   className="text-sm text-purple-600 dark:text-purple-400 hover:underline"
                 >
-                  + Add CLI Tool
+                  Add CLI tool
                 </button>
               </div>
 
@@ -3408,7 +3359,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
             <div className="exo-settings-card p-6">
               <div className="mb-4">
                 <h4 className="text-base font-medium exo-text-primary">
-                  Additional Tool Directories
+                  Additional tool directories
                 </h4>
                 <p className="text-sm exo-text-muted mt-1">
                   Extra directories to add to the system PATH so agents can find CLI tools installed
@@ -3456,7 +3407,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                   onClick={() => setExtraPathDirs([...extraPathDirs, ""])}
                   className="text-sm text-purple-600 dark:text-purple-400 hover:underline"
                 >
-                  + Add Directory
+                  Add directory
                 </button>
               </div>
 
@@ -3526,7 +3477,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
         {activeTab === "analytics" && (
           <div className="max-w-3xl mx-auto space-y-6">
             <div>
-              <h3 className="text-lg font-medium exo-text-primary mb-4">Analytics</h3>
+              <h2 className="text-lg font-medium exo-text-primary mb-4">Analytics</h2>
               <p className="text-sm exo-text-muted mb-6">
                 Help improve Exo by sharing usage data and error reports. No email content is ever
                 sent.
@@ -3537,7 +3488,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
             <div className="exo-settings-card p-6">
               <div className="flex items-center justify-between mb-6">
                 <div>
-                  <h4 className="text-base font-medium exo-text-primary">Enable Analytics</h4>
+                  <h4 className="text-base font-medium exo-text-primary">Enable analytics</h4>
                   <p className="text-sm exo-text-muted mt-1">
                     Crash reports, app usage data, and session recordings for debugging
                   </p>
@@ -3605,7 +3556,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
                   ? "Saving..."
                   : analyticsSaveResult === "saved"
                     ? "Saved!"
-                    : "Save Analytics Settings"}
+                    : "Save analytics settings"}
               </button>
               {analyticsSaveResult === "error" && (
                 <span className="text-sm text-red-600 dark:text-red-400">Failed to save</span>
@@ -3693,7 +3644,7 @@ function UsageCostSection() {
   return (
     <div className="space-y-6 mt-8 border-t exo-border-subtle pt-6">
       <div>
-        <h3 className="text-lg font-medium exo-text-primary mb-1">AI Usage & Costs</h3>
+        <h3 className="text-lg font-medium exo-text-primary mb-1">AI usage & costs</h3>
         <p className="text-sm exo-text-muted mb-4">
           Token usage and estimated costs for Claude API calls (last 30 days).
         </p>
@@ -3704,8 +3655,8 @@ function UsageCostSection() {
         {(
           [
             ["Today", stats?.today],
-            ["This Week", stats?.thisWeek],
-            ["This Month", stats?.thisMonth],
+            ["This week", stats?.thisWeek],
+            ["This month", stats?.thisMonth],
           ] as const
         ).map(([label, bucket]) => (
           <div key={label} className="exo-settings-card p-4">
@@ -3720,7 +3671,7 @@ function UsageCostSection() {
 
       {/* Breakdown by Caller */}
       <div className="exo-settings-card p-4">
-        <h4 className="text-sm font-medium exo-text-primary mb-3">By Caller</h4>
+        <h4 className="text-sm font-medium exo-text-primary mb-3">By caller</h4>
         {stats?.byCaller && stats.byCaller.length > 0 ? (
           <table className="w-full text-sm">
             <thead>
@@ -3749,7 +3700,7 @@ function UsageCostSection() {
 
       {/* Breakdown by Model */}
       <div className="exo-settings-card p-4">
-        <h4 className="text-sm font-medium exo-text-primary mb-3">By Model</h4>
+        <h4 className="text-sm font-medium exo-text-primary mb-3">By model</h4>
         {stats?.byModel && stats.byModel.length > 0 ? (
           <table className="w-full text-sm">
             <thead>
@@ -3778,7 +3729,7 @@ function UsageCostSection() {
 
       {/* Recent Calls */}
       <div className="exo-settings-card p-4">
-        <h4 className="text-sm font-medium exo-text-primary mb-3">Recent Calls</h4>
+        <h4 className="text-sm font-medium exo-text-primary mb-3">Recent calls</h4>
         {history && history.length > 0 ? (
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
@@ -3837,6 +3788,7 @@ function UsageCostSection() {
 function BlockedSendersSection() {
   const queryClient = useQueryClient();
   const accounts = useAppStore((s) => s.accounts);
+  const isNewLook = useAppStore((s) => s.inboxDesign === "new");
 
   const { data: blocked, isLoading } = useQuery({
     queryKey: ["blocked-senders"],
@@ -3880,7 +3832,7 @@ function BlockedSendersSection() {
   return (
     <div>
       <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">
-        Blocked Senders
+        Blocked senders
       </h2>
       <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
         Senders here are routed to Trash by a Gmail filter, so the block applies in Gmail Web and on
@@ -3925,8 +3877,8 @@ function BlockedSendersSection() {
         </ul>
       ) : (
         <p className="text-sm text-gray-500 dark:text-gray-400">
-          You haven't blocked anyone. Click the block icon in any email header (or use the Sender
-          panel) to start.
+          You haven&apos;t blocked anyone. To block someone, open an email from them and choose{" "}
+          {isNewLook ? "More, then Block" : "the block icon in its header"}.
         </p>
       )}
     </div>

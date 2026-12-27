@@ -1,5 +1,6 @@
 import { EmailAnalyzer } from "./email-analyzer";
 import { ArchiveReadyAnalyzer } from "./archive-ready-analyzer";
+import { emailsMissingAsk, findAsk } from "./ask-finder";
 import {
   getEmail,
   getEmailsByThread,
@@ -8,6 +9,7 @@ import {
   isThreadFullyAnalyzed,
   getInboxEmails,
   saveAnalysisIfUnchanged,
+  saveAsk,
   saveArchiveReady,
   getAnalyzedArchiveThreadIds,
   getAccounts,
@@ -59,7 +61,7 @@ type PrefetchStatus = "idle" | "running" | "error";
 
 interface PrefetchTask {
   emailId: string;
-  type: "analysis" | "sender-profile" | "agent-draft" | "archive-ready";
+  type: "analysis" | "ask" | "sender-profile" | "agent-draft" | "archive-ready";
   threadId?: string; // Used for archive-ready tasks
   accountId?: string; // Used for archive-ready deduplication
   priority: number; // Lower = higher priority
@@ -121,6 +123,9 @@ class PrefetchService {
 
   // Agent draft pool: rate-limited to avoid memory blowup from too many concurrent agents
   private static readonly MAX_CONCURRENT_AGENT_DRAFTS = 3;
+  // The user's plan has a usage limit, so older emails still to be read for what
+  // their sender wants are caught up on over several starts, not all at once.
+  private static readonly MAX_OLDER_ASKS_PER_START = 20;
   private agentDraftBacklog: PrefetchTask[] = [];
   private activeAgentDraftCount = 0;
   private agentDraftItems = new Map<string, AgentDraftItem>(); // emailId -> status
@@ -232,6 +237,18 @@ When you see emails in a thread where ${eaName} is coordinating scheduling with 
     this.processQueue();
   }
 
+  /** Has the AI work out what the sender of each email wants, for the new look to show. */
+  queueAsks(emailIds: string[]): void {
+    // Classic doesn't show it, and every request counts toward the user's plan
+    if (getConfig().inboxDesign === "classic") return;
+
+    for (const emailId of emailIds) {
+      if (this.queue.some((task) => task.type === "ask" && task.emailId === emailId)) continue;
+      this.queue.push({ emailId, type: "ask", priority: 1 });
+    }
+    this.processQueue();
+  }
+
   /**
    * Queue sender profile prefetch for specific emails.
    * Only prefetches for priority (needs-reply) emails.
@@ -306,6 +323,12 @@ When you see emails in a thread where ${eaName} is coordinating scheduling with 
     } else {
       log.info("[Prefetch] No unanalyzed inbox emails to process");
     }
+
+    this.queueAsks(
+      emailsMissingAsk(inboxEmails)
+        .slice(0, PrefetchService.MAX_OLDER_ASKS_PER_START)
+        .map((email) => email.id),
+    );
 
     // Queue sender-profiles for analyzed inbox emails — priority (needs-reply)
     // emails first, other emails after. Deduplicate by sender email to avoid
@@ -618,6 +641,7 @@ When you see emails in a thread where ${eaName} is coordinating scheduling with 
     // satisfy the Record<PrefetchTask["type"], number> type requirement.
     const CONCURRENCY: Record<PrefetchTask["type"], number> = {
       analysis: 10,
+      ask: 10,
       "archive-ready": 10,
       // Sender-profile tasks make Claude API calls then do synchronous DB
       // reads/writes on resolution. With 10 concurrent tasks resolving near-
@@ -748,6 +772,9 @@ When you see emails in a thread where ${eaName} is coordinating scheduling with 
       case "analysis":
         await this.processAnalysis(task.emailId);
         break;
+      case "ask":
+        await this.processAsk(task.emailId);
+        break;
       case "sender-profile":
         await this.processSenderProfile(task.emailId);
         break;
@@ -758,6 +785,28 @@ When you see emails in a thread where ${eaName} is coordinating scheduling with 
         await this.processArchiveReady(task.threadId || task.emailId, task.emailId);
         break;
     }
+  }
+
+  /** The account's own address, so the AI knows who "the user" is. */
+  private getUserEmail(accountId: string | undefined): string | undefined {
+    const accounts = getAccounts();
+    const account = accountId
+      ? accounts.find((a) => a.id === accountId)
+      : (accounts.find((a) => a.isPrimary) ?? accounts[0]);
+    return account?.email;
+  }
+
+  private async processAsk(emailId: string): Promise<void> {
+    const email = getEmail(emailId);
+    if (!email?.analysis?.needsReply || email.analysis.ask !== undefined) return;
+
+    const ask = await findAsk(email, {
+      userEmail: this.getUserEmail(email.accountId),
+      ...getFeatureModelConfig("analysis"),
+    });
+    saveAsk(emailId, ask);
+    const notify = await getNotifyFn();
+    notify(emailId);
   }
 
   private async processAnalysis(emailId: string): Promise<void> {
@@ -827,14 +876,11 @@ When you see emails in a thread where ${eaName} is coordinating scheduling with 
         snippet: email.snippet,
       };
 
-      // Look up user email for the account so the analyzer knows who "the user" is
-      const accounts = getAccounts();
-      const account = email.accountId
-        ? accounts.find((a) => a.id === email.accountId)
-        : (accounts.find((a) => a.isPrimary) ?? accounts[0]);
-      const userEmail = account?.email;
-
-      const result = await analyzer.analyze(emailForAnalysis, userEmail, email.accountId);
+      const result = await analyzer.analyze(
+        emailForAnalysis,
+        this.getUserEmail(email.accountId),
+        email.accountId,
+      );
       const saved = saveAnalysisIfUnchanged(
         emailId,
         result.needs_reply,
@@ -902,6 +948,8 @@ When you see emails in a thread where ${eaName} is coordinating scheduling with 
       }
 
       if (result.needs_reply && (!email.labelIds || email.labelIds.includes("INBOX"))) {
+        this.queueAsks([emailId]);
+
         // Queue agent-mode draft only for inbox emails (skip archived/trashed).
         // Treat NULL labelIds as inbox (demo mode emails have no labels).
         // Respect autoDraft config: skip if disabled.

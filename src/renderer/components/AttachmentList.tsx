@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import type { AttachmentMeta, IpcResponse } from "../../shared/types";
+import { useAppStore } from "../store";
 
 declare global {
   interface Window {
@@ -28,7 +29,7 @@ declare global {
   }
 }
 
-function formatFileSize(bytes: number): string {
+export function formatFileSize(bytes: number): string {
   if (bytes === 0) return "0 B";
   const units = ["B", "KB", "MB", "GB"];
   const i = Math.floor(Math.log(bytes) / Math.log(1024));
@@ -78,21 +79,16 @@ function FileIcon({ type }: { type: string }) {
   );
 }
 
-function isPreviewable(mimeType: string): boolean {
+export function isPreviewable(mimeType: string): boolean {
   return mimeType.startsWith("image/") || mimeType === "application/pdf";
 }
 
-/**
- * Shows attachment list for an email message (in thread view).
- * Supports download and preview.
- */
-export function EmailAttachmentList({
-  attachments,
+/** Opens and saves the files of one email, ignoring a click while the last one is under way. */
+export function useAttachmentActions({
   emailId,
   accountId,
   onPreview,
 }: {
-  attachments: AttachmentMeta[];
   emailId: string;
   accountId: string;
   onPreview: (attachment: AttachmentMeta, data: string) => void;
@@ -134,6 +130,30 @@ export function EmailAttachmentList({
       });
     }
   };
+
+  return { downloadingIds, previewingIds, handleDownload, handlePreview };
+}
+
+/**
+ * Shows attachment list for an email message (in thread view).
+ * Supports download and preview.
+ */
+export function EmailAttachmentList({
+  attachments,
+  emailId,
+  accountId,
+  onPreview,
+}: {
+  attachments: AttachmentMeta[];
+  emailId: string;
+  accountId: string;
+  onPreview: (attachment: AttachmentMeta, data: string) => void;
+}) {
+  const { downloadingIds, previewingIds, handleDownload, handlePreview } = useAttachmentActions({
+    emailId,
+    accountId,
+    onPreview,
+  });
 
   if (attachments.length === 0) return null;
 
@@ -320,15 +340,41 @@ export function AttachmentPreviewModal({
   const isImage = attachment.mimeType.startsWith("image/");
   const isPdf = attachment.mimeType === "application/pdf";
   const dataUrl = `data:${attachment.mimeType};base64,${data}`;
+  const isNewLook = useAppStore((s) => s.inboxDesign === "new");
 
-  // Close on Escape
+  // Close on Escape. Captured, so it doesn't also close the email behind this.
   React.useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape") return;
+      e.stopImmediatePropagation();
+      onClose();
     };
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
+    window.addEventListener("keydown", handleKey, { capture: true });
+    return () => window.removeEventListener("keydown", handleKey, { capture: true });
   }, [onClose]);
+
+  if (isNewLook) {
+    return (
+      <div className="inbox-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+        <div
+          className="inbox-box inbox-preview"
+          role="dialog"
+          aria-modal="true"
+          aria-label={attachment.filename}
+        >
+          <div className="inbox-box-head">
+            <h2 className="inbox-box-title">{attachment.filename}</h2>
+            <button autoFocus onClick={onClose}>
+              Close <kbd>Esc</kbd>
+            </button>
+          </div>
+          {isImage && <img src={dataUrl} alt={attachment.filename} />}
+          {isPdf && <iframe src={dataUrl} title={attachment.filename} />}
+          {!isImage && !isPdf && <p>This kind of file can’t be shown here.</p>}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

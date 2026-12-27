@@ -185,7 +185,11 @@ export function ScheduleSendButton({ onSchedule, disabled, className }: Schedule
 /**
  * Compute Superhuman-style schedule presets based on current time.
  */
-function getSchedulePresets(): Array<{ label: string; description: string; timestamp: number }> {
+export function getSchedulePresets(): Array<{
+  label: string;
+  description: string;
+  timestamp: number;
+}> {
   const now = new Date();
   const presets: Array<{ label: string; description: string; timestamp: number }> = [];
 

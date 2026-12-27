@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useAppStore } from "../store";
 import { ALL_ACCOUNTS, type InboxSplit, type SplitCondition } from "../../shared/types";
+import { summarizeRules } from "../inbox/tab-rules";
 
 const CONDITION_TYPES = [
   { value: "from", label: "From", placeholder: "e.g., *@company.com or john@" },
@@ -19,6 +20,7 @@ interface ConditionEditorProps {
 
 function ConditionEditor({ condition, onChange, onRemove }: ConditionEditorProps) {
   const typeInfo = CONDITION_TYPES.find((t) => t.value === condition.type) || CONDITION_TYPES[0];
+  const isNewLook = useAppStore((s) => s.inboxDesign === "new");
 
   return (
     <div className="flex items-center gap-2 p-2 exo-surface-soft rounded">
@@ -42,7 +44,7 @@ function ConditionEditor({ condition, onChange, onRemove }: ConditionEditorProps
           onChange={(e) => onChange({ ...condition, negate: e.target.checked })}
           className="rounded"
         />
-        NOT
+        {isNewLook ? "Not" : "NOT"}
       </label>
 
       <input
@@ -56,8 +58,8 @@ function ConditionEditor({ condition, onChange, onRemove }: ConditionEditorProps
       <button
         onClick={onRemove}
         className="text-red-500 dark:text-red-400 hover:text-red-700 dark:hover:text-red-400 p-1 shrink-0"
-        title="Remove condition"
-        aria-label="Remove condition"
+        title={isNewLook ? "Remove rule" : "Remove condition"}
+        aria-label={isNewLook ? "Remove rule" : "Remove condition"}
       >
         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path
@@ -80,13 +82,14 @@ interface SplitEditorProps {
 }
 
 function SplitEditor({ split, onSave, onCancel, existingCount }: SplitEditorProps) {
+  const isNewLook = useAppStore((s) => s.inboxDesign === "new");
   const [name, setName] = useState(split?.name ?? "");
   const [icon, setIcon] = useState(split?.icon ?? "");
   const [conditions, setConditions] = useState<SplitCondition[]>(
     split?.conditions ?? [{ type: "from", value: "" }],
   );
   const [conditionLogic, setConditionLogic] = useState<"and" | "or">(split?.conditionLogic ?? "or");
-  const [exclusive, setExclusive] = useState(split?.exclusive ?? false);
+  const [exclusive, setExclusive] = useState(split?.exclusive ?? isNewLook);
 
   const handleAddCondition = () => {
     setConditions([...conditions, { type: "from", value: "" }]);
@@ -139,30 +142,34 @@ function SplitEditor({ split, onSave, onCancel, existingCount }: SplitEditorProp
               className="w-full text-sm border rounded px-3 py-2"
             />
           </div>
-          <div className="w-20">
-            <label className="block text-sm font-medium exo-text-secondary mb-1">Icon</label>
-            <input
-              type="text"
-              value={icon}
-              onChange={(e) => setIcon(e.target.value)}
-              placeholder="emoji"
-              maxLength={2}
-              className="w-full text-sm border rounded px-3 py-2 text-center"
-            />
-          </div>
+          {!isNewLook && (
+            <div className="w-20">
+              <label className="block text-sm font-medium exo-text-secondary mb-1">Icon</label>
+              <input
+                type="text"
+                value={icon}
+                onChange={(e) => setIcon(e.target.value)}
+                placeholder="emoji"
+                maxLength={2}
+                className="w-full text-sm border rounded px-3 py-2 text-center"
+              />
+            </div>
+          )}
         </div>
 
         <div>
           <div className="flex items-center justify-between mb-2">
-            <label className="block text-sm font-medium exo-text-secondary">Conditions</label>
+            <label className="block text-sm font-medium exo-text-secondary">
+              {isNewLook ? "What goes here" : "Conditions"}
+            </label>
             <select
               value={conditionLogic}
               onChange={(e) => setConditionLogic(e.target.value as "and" | "or")}
               aria-label="Condition match logic"
               className="text-xs border rounded px-2 py-1"
             >
-              <option value="or">Match ANY</option>
-              <option value="and">Match ALL</option>
+              <option value="or">{isNewLook ? "Mail that fits any of these" : "Match ANY"}</option>
+              <option value="and">{isNewLook ? "Mail that fits all of these" : "Match ALL"}</option>
             </select>
           </div>
           <div className="space-y-2">
@@ -179,7 +186,7 @@ function SplitEditor({ split, onSave, onCancel, existingCount }: SplitEditorProp
             onClick={handleAddCondition}
             className="mt-2 text-sm text-[var(--exo-accent)] hover:text-[var(--exo-accent-strong)]"
           >
-            + Add condition
+            {isNewLook ? "Add another rule" : "+ Add condition"}
           </button>
           <p className="mt-2 text-xs exo-text-muted">
             Use <code className="bg-[var(--exo-bg-surface-soft)] px-1 rounded">*</code> as wildcard.
@@ -199,9 +206,13 @@ function SplitEditor({ split, onSave, onCancel, existingCount }: SplitEditorProp
               className="rounded"
             />
             <div>
-              <span className="text-sm font-medium exo-text-secondary">Exclusive</span>
+              <span className="text-sm font-medium exo-text-secondary">
+                {isNewLook ? "Take these out of the inbox" : "Exclusive"}
+              </span>
               <p className="text-xs exo-text-muted">
-                Hide matching emails from "All" inbox and "Archive Ready"
+                {isNewLook
+                  ? "Anything that needs a reply still shows in both places."
+                  : 'Hide matching emails from "All" inbox and "Archive Ready"'}
               </p>
             </div>
           </label>
@@ -251,6 +262,7 @@ export function SplitConfigEditor() {
       s.accountId === currentAccountId || (inboxDesign === "new" && s.accountId === ALL_ACCOUNTS),
   );
   const currentAccount = accounts.find((a) => a.id === currentAccountId);
+  const isNewLook = inboxDesign === "new";
 
   // Load splits on mount
   useEffect(() => {
@@ -268,11 +280,12 @@ export function SplitConfigEditor() {
   }, [setSplits]);
 
   const handleCreate = async (split: Omit<InboxSplit, "id" | "accountId">) => {
-    if (!currentAccountId) return;
+    const accountId = isNewLook ? ALL_ACCOUNTS : currentAccountId;
+    if (!accountId) return;
 
     setIsSaving(true);
     try {
-      const splitWithAccount = { ...split, accountId: currentAccountId };
+      const splitWithAccount = { ...split, accountId };
       const result = await window.api.splits.create(splitWithAccount);
       if (result.success) {
         const newSplit = result.data as InboxSplit;
@@ -399,10 +412,10 @@ export function SplitConfigEditor() {
   const sortedSplits = [...splits].sort((a, b) => a.order - b.order);
 
   if (isLoading) {
-    return <div className="text-sm exo-text-muted">Loading splits...</div>;
+    return <div className="text-sm exo-text-muted">Loading...</div>;
   }
 
-  if (!currentAccountId) {
+  if (!currentAccountId && !isNewLook) {
     return (
       <div className="text-sm exo-text-muted">
         Switch from <span className="font-medium">All Inboxes</span> to a single account in the
@@ -415,27 +428,35 @@ export function SplitConfigEditor() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="font-medium exo-text-primary">Inbox Splits</h3>
+          <h2 className="font-medium exo-text-primary">{isNewLook ? "Tabs" : "Inbox splits"}</h2>
           <p className="text-sm exo-text-muted">
-            Rule-based filters inside Automated for{" "}
-            <span className="font-medium">{currentAccount?.email}</span>. Use wildcards (*) and
-            commas between alternatives.
+            {isNewLook ? (
+              "Mail that fits a tab’s rules goes there instead of your inbox. Anything that needs a reply shows in both."
+            ) : (
+              <>
+                Rule-based filters inside Automated for{" "}
+                <span className="font-medium">{currentAccount?.email}</span>. Use wildcards (*) and
+                commas between alternatives.
+              </>
+            )}
           </p>
         </div>
         {!isCreating && !editingSplit && (
           <div className="flex items-center gap-2">
-            <button
-              onClick={handleDiscoverSuperhuman}
-              disabled={shDiscovering}
-              className="px-3 py-1.5 text-sm border exo-border-strong exo-text-secondary rounded hover:bg-[var(--exo-bg-surface-hover)] disabled:opacity-50"
-            >
-              {shDiscovering ? "Checking..." : "Import from Superhuman"}
-            </button>
+            {currentAccountId && (
+              <button
+                onClick={handleDiscoverSuperhuman}
+                disabled={shDiscovering}
+                className="px-3 py-1.5 text-sm border exo-border-strong exo-text-secondary rounded hover:bg-[var(--exo-bg-surface-hover)] disabled:opacity-50"
+              >
+                {shDiscovering ? "Checking..." : "Import from Superhuman"}
+              </button>
+            )}
             <button
               onClick={() => setIsCreating(true)}
               className="px-3 py-1.5 text-sm bg-[var(--exo-accent)] text-white rounded hover:bg-[var(--exo-accent)]"
             >
-              + New Split
+              {isNewLook ? "New tab" : "+ New split"}
             </button>
           </div>
         )}
@@ -524,8 +545,12 @@ export function SplitConfigEditor() {
 
       {sortedSplits.length === 0 && !isCreating ? (
         <div className="text-center py-8 exo-text-muted">
-          <p className="text-sm">No splits configured yet.</p>
-          <p className="text-xs mt-1">Create a rule-based filter inside Automated.</p>
+          <p className="text-sm">{isNewLook ? "No tabs yet." : "No splits configured yet."}</p>
+          <p className="text-xs mt-1">
+            {isNewLook
+              ? "Make one here, or press + beside your inbox and describe it."
+              : "Create a rule-based filter inside Automated."}
+          </p>
         </div>
       ) : (
         <div className="space-y-2">
@@ -537,19 +562,28 @@ export function SplitConfigEditor() {
               }`}
             >
               <div className="flex items-center gap-2">
-                {split.icon && <span className="text-lg">{split.icon}</span>}
+                {split.icon && !isNewLook && <span className="text-lg">{split.icon}</span>}
                 <div>
                   <div className="font-medium text-sm exo-text-primary flex items-center gap-2">
                     {split.name}
-                    {split.exclusive && (
+                    {split.exclusive && !isNewLook && (
                       <span className="text-xs bg-[var(--exo-bg-surface-soft)] exo-text-secondary px-1.5 py-0.5 rounded">
                         exclusive
                       </span>
                     )}
                   </div>
                   <div className="text-xs exo-text-muted">
-                    {split.conditions.length} condition{split.conditions.length !== 1 ? "s" : ""} (
-                    {split.conditionLogic})
+                    {isNewLook ? (
+                      <>
+                        {summarizeRules(split)}
+                        {!split.exclusive && ". Also stays in your inbox"}
+                      </>
+                    ) : (
+                      <>
+                        {split.conditions.length} condition
+                        {split.conditions.length !== 1 ? "s" : ""} ({split.conditionLogic})
+                      </>
+                    )}
                   </div>
                 </div>
               </div>

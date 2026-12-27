@@ -5,6 +5,20 @@
  * module load time, which is undefined in utility processes.
  */
 
+// Some mail programs write é as &eacute;. The accent goes after its letter, and
+// normalizing makes the two into one.
+const ACCENTS: Record<string, string> = {
+  grave: "\u0300",
+  acute: "\u0301",
+  circ: "\u0302",
+  tilde: "\u0303",
+  uml: "\u0308",
+  ring: "\u030A",
+  caron: "\u030C",
+  cedil: "\u0327",
+};
+const ACCENTED_LETTER = new RegExp(`&([a-z])(${Object.keys(ACCENTS).join("|")});`, "gi");
+
 /** Decode HTML entities including numeric (&#NNN; / &#xHH;) for agent-facing text. */
 function decodeHtmlEntities(text: string): string {
   return text
@@ -22,6 +36,9 @@ function decodeHtmlEntities(text: string): string {
       const cp = parseInt(dec, 10);
       return cp <= 0x10ffff ? String.fromCodePoint(cp) : "\uFFFD";
     })
+    .replace(ACCENTED_LETTER, (_, letter: string, accent: string) =>
+      (letter + ACCENTS[accent.toLowerCase()]).normalize("NFC"),
+    )
     .replace(/&[#\w]+;/gi, " ");
 }
 

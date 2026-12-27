@@ -282,7 +282,7 @@ export function MemoriesTab({
       <div>
         <div className="flex items-center justify-between mb-2">
           <div>
-            <h3 className="text-lg font-semibold exo-text-primary">AI Memories</h3>
+            <h2 className="text-lg font-semibold exo-text-primary">AI memories</h2>
             <p className="text-sm exo-text-muted">
               Persistent preferences that influence how drafts are generated. Memories are
               automatically included in AI context when relevant.
@@ -292,7 +292,7 @@ export function MemoriesTab({
             onClick={() => setShowAddForm(!showAddForm)}
             className="px-3 py-1.5 bg-[var(--exo-accent)] text-white text-sm font-medium rounded hover:bg-[var(--exo-accent-strong)] transition-colors"
           >
-            {showAddForm ? "Cancel" : "Add Memory"}
+            {showAddForm ? "Cancel" : "Add memory"}
           </button>
         </div>
 
@@ -372,7 +372,7 @@ export function MemoriesTab({
                 }
                 className="px-3 py-1.5 bg-[var(--exo-accent)] text-white text-sm font-medium rounded hover:bg-[var(--exo-accent-strong)] disabled:opacity-50 transition-colors"
               >
-                {isSaving ? "Saving..." : "Save Memory"}
+                {isSaving ? "Saving..." : "Save memory"}
               </button>
             </div>
           </div>
@@ -384,6 +384,7 @@ export function MemoriesTab({
             <button
               key={scope}
               onClick={() => setFilterScope(scope)}
+              aria-pressed={filterScope === scope}
               className={`px-2.5 py-1 text-xs rounded-full transition-colors ${
                 filterScope === scope
                   ? "bg-[var(--exo-accent-soft)] text-[var(--exo-accent-strong)]"
@@ -488,7 +489,6 @@ export function MemoriesTab({
                                   ? "From priority override"
                                   : "Manual"}
                           </span>
-                          <span className="text-xs text-[var(--exo-text-secondary)]">·</span>
                           <span className="text-xs exo-text-muted">
                             {new Date(memory.createdAt).toLocaleDateString()}
                           </span>
@@ -608,12 +608,8 @@ export function MemoriesTab({
                           {dm.voteCount}/{getPromotionThreshold(dm.memoryType)} confirmations
                         </span>
                         {dm.emailContext && (
-                          <>
-                            <span className="text-xs text-[var(--exo-text-secondary)]">·</span>
-                            <span className="text-xs exo-text-muted">{dm.emailContext}</span>
-                          </>
+                          <span className="text-xs exo-text-muted">{dm.emailContext}</span>
                         )}
-                        <span className="text-xs text-[var(--exo-text-secondary)]">·</span>
                         <span className="text-xs exo-text-muted">
                           last seen {new Date(dm.lastVotedAt).toLocaleDateString()}
                         </span>

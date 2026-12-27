@@ -1,9 +1,10 @@
 import type { EmailThread } from "../store";
 import { INBOX_TAB_ID, type AutomatedCategory, type InboxSplit } from "../../shared/types";
 import { threadMatchesSplit } from "../utils/split-conditions";
+import type { Ask } from "./email-page";
 import { pickKeyEmails, type KeyLabel } from "./key-email";
 
-export type MailGroupId = "replied" | AutomatedCategory;
+export type MailGroupId = "good-to-know" | "replied" | AutomatedCategory;
 export type MailGroup = { id: MailGroupId; label: string; threads: EmailThread[] };
 
 export type InboxModel = {
@@ -12,9 +13,11 @@ export type InboxModel = {
   activeTabId: string;
   needsYou: EmailThread[];
   keyEmails: Map<string, KeyLabel>;
-  goodToKnow: EmailThread[];
+  /** Back from snooze, or automated but urgent, such as a declined card. */
+  worthALook: EmailThread[];
   /** Mail Exo hasn't read yet. Kept in sight so a sorting failure hides nothing. */
   unsorted: EmailThread[];
+  /** Everything that can wait, folded into one line per kind. */
   groups: MailGroup[];
   /** Mail in the open tab; empty while the inbox itself is open. */
   tabThreads: EmailThread[];
@@ -23,7 +26,8 @@ export type InboxModel = {
 };
 
 const GROUPS: Array<{ id: MailGroupId; label: string }> = [
-  { id: "notifications", label: "Notices" },
+  { id: "good-to-know", label: "Good to know" },
+  { id: "notifications", label: "Notifications" },
   { id: "newsletters", label: "Newsletters" },
   { id: "orders", label: "Orders" },
   { id: "receipts", label: "Receipts" },
@@ -37,12 +41,18 @@ export function threadNeedsYou(thread: EmailThread): boolean {
   return thread.analysis?.needsReply === true && !thread.userReplied;
 }
 
-function groupIdFor(thread: EmailThread): MailGroupId | null {
+/** The sentence to highlight in the thread's last email, if one says what is wanted. */
+export function askIn(
+  thread: EmailThread | undefined,
+  keyEmails: Map<string, KeyLabel>,
+): Ask | undefined {
+  const quote = thread && threadNeedsYou(thread) && thread.analysis?.ask;
+  return quote ? { quote, tone: keyEmails.get(thread.threadId)?.tone } : undefined;
+}
+
+function groupIdFor(thread: EmailThread): MailGroupId {
   if (thread.userReplied) return "replied";
-  if (thread.analysis?.senderType !== "automated") return null;
-  // An automated email marked high priority, such as a declined card, is worth
-  // a line of its own.
-  if (thread.analysis.priority === "high") return null;
+  if (thread.analysis?.senderType !== "automated") return "good-to-know";
   return thread.analysis.automatedCategory ?? "other";
 }
 
@@ -69,7 +79,7 @@ export function buildInbox({
   const sortedSplits = [...splits].sort((a, b) => a.order - b.order);
   const byTab = new Map<string, EmailThread[]>(sortedSplits.map((split) => [split.id, []]));
   const needsYou: EmailThread[] = [];
-  const goodToKnow: EmailThread[] = [];
+  const worthALook: EmailThread[] = [];
   const unsorted: EmailThread[] = [];
   const byGroup = new Map<MailGroupId, EmailThread[]>();
 
@@ -93,20 +103,25 @@ export function buildInbox({
       continue;
     }
     if (returnedFromSnooze.has(thread.threadId)) {
-      goodToKnow.push(thread);
+      worthALook.push(thread);
       continue;
     }
     if (tabs.some((tab) => tab.exclusive || movedTo === tab.id)) continue;
 
-    const groupId = groupIdFor(thread);
-    if (groupId) {
+    const { analysis, userReplied } = thread;
+    if (!analysis && !userReplied) {
+      unsorted.push(thread);
+    } else if (
+      analysis?.senderType === "automated" &&
+      analysis.priority === "high" &&
+      !userReplied
+    ) {
+      worthALook.push(thread);
+    } else {
+      const groupId = groupIdFor(thread);
       const group = byGroup.get(groupId);
       if (group) group.push(thread);
       else byGroup.set(groupId, [thread]);
-    } else if (thread.analysis) {
-      goodToKnow.push(thread);
-    } else {
-      unsorted.push(thread);
     }
   }
 
@@ -130,14 +145,14 @@ export function buildInbox({
     activeTabId: tabThreads && tabId !== null ? tabId : INBOX_TAB_ID,
     needsYou: needsYouByUrgency,
     keyEmails,
-    goodToKnow,
+    worthALook,
     unsorted,
     groups,
     tabThreads: tabThreads ?? [],
     visible: tabThreads ?? [
       ...needsYouByUrgency,
+      ...worthALook,
       ...unsorted,
-      ...goodToKnow,
       ...groups.flatMap((group) => (group.id === openGroup ? group.threads : [])),
     ],
   };

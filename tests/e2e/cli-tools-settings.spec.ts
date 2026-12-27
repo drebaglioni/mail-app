@@ -60,13 +60,13 @@ test.describe("Settings - CLI Tools", () => {
   });
 
   test("shows Add CLI Tool button when no tools configured", async () => {
-    await expect(page.locator("text=+ Add CLI Tool")).toBeVisible();
+    await expect(page.locator("text=Add CLI tool")).toBeVisible();
     // No command inputs should exist
     await expect(page.locator("input[placeholder*='curl']")).toHaveCount(0);
   });
 
   test("can add a CLI tool with command and instructions", async () => {
-    await page.locator("text=+ Add CLI Tool").click();
+    await page.locator("text=Add CLI tool").click();
     await page.waitForTimeout(200);
 
     const commandInput = page.locator("input[placeholder*='curl']").first();
@@ -82,7 +82,7 @@ test.describe("Settings - CLI Tools", () => {
   });
 
   test("can add a second CLI tool", async () => {
-    await page.locator("text=+ Add CLI Tool").click();
+    await page.locator("text=Add CLI tool").click();
     await page.waitForTimeout(200);
 
     const commandInputs = page.locator("input[placeholder*='curl']");

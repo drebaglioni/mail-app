@@ -1,8 +1,14 @@
-import { BrowserWindow, shell, nativeTheme, app } from "electron";
+import {
+  BrowserWindow,
+  shell,
+  nativeTheme,
+  app,
+  type BrowserWindowConstructorOptions,
+} from "electron";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import { is } from "@electron-toolkit/utils";
-import { getConfig } from "./ipc/settings.ipc";
+import { getConfig, windowButtonPosition } from "./ipc/settings.ipc";
 
 // __dirname is undefined in ESM. After the @anthropic-ai/claude-agent-sdk
 // 0.3.x upgrade, electron-vite emits the main bundle as ESM, so we resolve
@@ -21,18 +27,25 @@ let mainWindow: BrowserWindow | null = null;
 // Check if running in test/headless mode
 const isTestMode = process.env.NODE_ENV === "test" || process.env.EXO_HEADLESS === "true";
 
-// Resolve initial background color from persisted theme to prevent a flash on
-// launch. Must match --exo-bg-app in src/renderer/styles/index.css, and in
-// src/renderer/inbox/inbox.css for the new look.
-function getInitialBackgroundColor(): string {
+// The color comes from the saved theme, to prevent a flash on launch. It must
+// match --exo-bg-app in src/renderer/styles/index.css, and --bg in
+// src/renderer/inbox/theme.css for the new look.
+function getLookOptions(): Pick<
+  BrowserWindowConstructorOptions,
+  "backgroundColor" | "trafficLightPosition"
+> {
   try {
     const config = getConfig();
     const theme = config.theme || "system";
     const isDark = theme === "dark" || (theme === "system" && nativeTheme.shouldUseDarkColors);
-    if (config.inboxDesign === "new") return isDark ? "#1a1d1d" : "#e9eceb";
-    return isDark ? "#030303" : "#f3eee6";
+    const [light, dark] =
+      config.inboxDesign === "classic" ? ["#f3eee6", "#030303"] : ["#ffffff", "#161616"];
+    return {
+      backgroundColor: isDark ? dark : light,
+      trafficLightPosition: windowButtonPosition(config),
+    };
   } catch {
-    return "#f3eee6"; // default to light
+    return { backgroundColor: "#ffffff" };
   }
 }
 
@@ -45,8 +58,7 @@ export function createWindow(): BrowserWindow {
     show: false,
     autoHideMenuBar: true,
     titleBarStyle: "hiddenInset",
-    trafficLightPosition: { x: 15, y: 15 },
-    backgroundColor: getInitialBackgroundColor(),
+    ...getLookOptions(),
     // On macOS, keep the bundle icon for Dock/Cmd+Tab instead of overriding it at runtime.
     ...(process.platform !== "darwin" ? { icon: getIconPath() } : {}),
     // Prevent Chromium from throttling timers in hidden windows during tests.

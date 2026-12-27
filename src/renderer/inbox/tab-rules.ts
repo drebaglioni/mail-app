@@ -52,21 +52,34 @@ export function toTab({ name, conditions }: TabRules, order: number): Omit<Inbox
 
 /** The rules as sentences, so the user can judge them before saying yes. */
 export function describeRules(conditions: SplitCondition[]): string[] {
-  return conditions.map(({ type, value }) => {
-    const parts = value.split(/[,\n]/).flatMap((part) => part.trim() || []);
-    switch (type) {
-      case "from":
-        return `From ${parts.join(", ")}`;
-      case "to":
-        return `To ${parts.join(", ")}`;
-      case "subject":
-        return `Subject mentions ${parts.map((part) => `“${part}”`).join(", ")}`;
-      case "category":
-        return `Anything Exo sorts as ${parts.join(" or ")}`;
-      case "label":
-        return `Labeled ${parts.join(", ")}`;
-      case "has_attachment":
-        return `Has an attachment like ${parts.join(", ")}`;
-    }
-  });
+  return conditions.map(describeRule);
+}
+
+/** The same rules in one line, for a list of tabs. */
+export function summarizeRules({
+  conditions,
+  conditionLogic,
+}: Pick<InboxSplit, "conditions" | "conditionLogic">): string {
+  const [first, ...others] = describeRules(conditions);
+  return [first, ...others.map(lowerFirst)].join(`, ${conditionLogic} `);
+}
+
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
+function describeRule({ type, value, negate }: SplitCondition): string {
+  const parts = value.split(/[,\n]/).flatMap((part) => part.trim() || []);
+  switch (type) {
+    case "from":
+      return `${negate ? "Not from" : "From"} ${parts.join(", ")}`;
+    case "to":
+      return `${negate ? "Not to" : "To"} ${parts.join(", ")}`;
+    case "subject":
+      return `Subject ${negate ? "doesn’t mention" : "mentions"} ${parts.map((part) => `“${part}”`).join(", ")}`;
+    case "category":
+      return `${negate ? "Nothing" : "Anything"} Exo sorts as ${parts.join(" or ")}`;
+    case "label":
+      return `${negate ? "Not labeled" : "Labeled"} ${parts.join(", ")}`;
+    case "has_attachment":
+      return `${negate ? "No attachment" : "Has an attachment"} like ${parts.join(", ")}`;
+  }
 }

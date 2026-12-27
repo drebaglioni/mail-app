@@ -23,6 +23,7 @@ export function registerFindIpc(): void {
       w.webContents.send("find:result", {
         activeMatchOrdinal: result.activeMatchOrdinal,
         matches: result.matches,
+        isFinal: result.finalUpdate,
       });
     });
 

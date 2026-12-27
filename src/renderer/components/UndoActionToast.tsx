@@ -7,6 +7,16 @@ const cancelHandlers = new Map<string, () => void>();
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = () => (window as any).api;
 
+const DONE: Record<UndoActionItem["type"], string> = {
+  archive: "archived",
+  trash: "deleted",
+  "mark-unread": "marked unread",
+  star: "starred",
+  unstar: "unstarred",
+  snooze: "snoozed",
+  block: "blocked",
+};
+
 /**
  * Commit an undo action to the API (execute the actual server-side operation).
  * Standalone so it can be called both from the normal timer path and when
@@ -324,22 +334,13 @@ function UndoActionToastItem({ item }: { item: UndoActionItem }) {
     };
   }, []);
 
-  const noun = item.threadCount === 1 ? "Thread" : `${item.threadCount} threads`;
-  const verbMap: Record<UndoActionItem["type"], string> = {
-    archive: "archived",
-    trash: "deleted",
-    "mark-unread": "marked unread",
-    star: "starred",
-    unstar: "unstarred",
-    snooze: "snoozed",
-    block: "",
-  };
-  // Block: show "Blocked sender@example.com." (sender-centric, not thread-centric)
-  // — the user wants to see who they blocked, not how many threads moved.
+  const done = DONE[item.type];
   const label =
     item.type === "block"
-      ? `Blocked ${item.blockedSender ?? "sender"}.`
-      : `${noun} ${verbMap[item.type]}.`;
+      ? `Blocked ${item.blockedSender ?? "sender"}`
+      : item.threadCount > 1
+        ? `${item.threadCount} emails ${done}`
+        : done.charAt(0).toUpperCase() + done.slice(1);
 
   return (
     <div className="exo-toast">

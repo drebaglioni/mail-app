@@ -151,7 +151,7 @@ export function CrossAccountFromSelector({
   return (
     <div
       ref={ref}
-      className="relative flex items-center gap-2 py-1.5 border-b border-gray-200 dark:border-gray-700/50"
+      className="exo-address-line relative flex items-center gap-2 py-1.5 border-b border-gray-200 dark:border-gray-700/50"
     >
       <label className="w-10 text-sm text-gray-500 dark:text-gray-400 flex-shrink-0">From</label>
       <div className="flex-1 flex flex-wrap items-center">
@@ -164,7 +164,7 @@ export function CrossAccountFromSelector({
         </button>
       </div>
       {open && (
-        <div className="absolute left-10 top-full mt-1 z-50 min-w-[280px] max-w-[400px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg py-1">
+        <div className="exo-suggestions absolute left-10 top-full mt-1 z-50 min-w-[280px] max-w-[400px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg py-1">
           {groupedOptions.map((group, gi) => (
             <div key={group.accountId}>
               {gi > 0 && <div className="my-1 border-t border-gray-200 dark:border-gray-700" />}

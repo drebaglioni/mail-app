@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useAppStore } from "../store";
 
 type UpdateStatus =
   | { state: "idle" }
@@ -11,6 +12,7 @@ type UpdateStatus =
 export function UpdateBanner() {
   const [status, setStatus] = useState<UpdateStatus>({ state: "idle" });
   const [dismissed, setDismissed] = useState(false);
+  const isNewLook = useAppStore((s) => s.inboxDesign === "new");
 
   useEffect(() => {
     // Fetch initial status
@@ -47,6 +49,21 @@ export function UpdateBanner() {
 
   if (dismissed) {
     return null;
+  }
+
+  if (isNewLook) {
+    if (status.state === "downloading") {
+      return <span role="status">Downloading update, {status.progress}%</span>;
+    }
+    return status.state === "available" ? (
+      <button onClick={handleDownload} title={`Version ${status.version}`}>
+        Download update
+      </button>
+    ) : (
+      <button onClick={handleInstall} title={`Version ${status.version}`}>
+        <b>Restart to update</b>
+      </button>
+    );
   }
 
   if (status.state === "available") {

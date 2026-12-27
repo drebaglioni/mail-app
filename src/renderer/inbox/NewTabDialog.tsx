@@ -7,7 +7,6 @@ import { getSenderIdentity } from "../services/email-capsule";
 import { decodeHtmlEntities } from "../utils/decode-html-entities";
 import { threadMatchesSplit } from "../utils/split-conditions";
 import { createTab } from "./actions";
-import { Seal } from "./sender";
 import { SUGGESTED_TABS, describeRules, rulesFromWords, toTab, type TabRules } from "./tab-rules";
 
 const RECENT_MAIL = 120;
@@ -95,6 +94,7 @@ export function NewTabDialog({
         >
           <input
             autoFocus
+            className="inbox-box-title"
             value={description}
             onChange={(e) => {
               setDescription(e.target.value);
@@ -123,13 +123,13 @@ export function NewTabDialog({
               <div className="inbox-box-actions">
                 {!description.trim() &&
                   suggestions.map((tab) => (
-                    <button key={tab.name} className="inbox-pick" onClick={() => setProposal(tab)}>
+                    <button key={tab.name} onClick={() => setProposal(tab)}>
                       {tab.name}
                     </button>
                   ))}
                 {description.trim() && (
                   <button
-                    className="inbox-solid"
+                    className="inbox-primary"
                     onClick={() => propose.mutate(description.trim())}
                   >
                     See what fits
@@ -162,24 +162,21 @@ export function NewTabDialog({
                 : `${matches.length} ${matches.length === 1 ? "email" : "emails"} would land here now`}
             </h3>
             {matches.slice(0, PREVIEW_ROWS).map((thread) => (
-              <div key={thread.threadId} className="inbox-row inbox-row-small">
-                <Seal from={thread.displaySender} />
-                <b>{getSenderIdentity({ from: thread.displaySender }).name}</b>
-                <span className="inbox-row-why">{decodeHtmlEntities(thread.subject)}</span>
-              </div>
+              <p key={thread.threadId} className="inbox-box-row">
+                <b>{getSenderIdentity({ from: thread.displaySender }).name}</b>{" "}
+                {decodeHtmlEntities(thread.subject)}
+              </p>
             ))}
             {isNameTaken && <p role="alert">You already have a tab called {proposal.name}.</p>}
             <div className="inbox-box-actions">
               <button
-                className="inbox-solid"
+                className="inbox-primary"
                 disabled={!proposal.name.trim() || isNameTaken || create.isPending}
                 onClick={() => create.mutate(proposal)}
               >
                 Make this tab
               </button>
-              <button className="inbox-quiet" onClick={() => setProposal(null)}>
-                Change it
-              </button>
+              <button onClick={() => setProposal(null)}>Change it</button>
             </div>
           </div>
         )}

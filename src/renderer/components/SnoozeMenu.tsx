@@ -307,7 +307,7 @@ function parseTimeString(text: string): { hours: number; minutes: number } | nul
 // Preset options
 // ============================================
 
-function getSnoozeOptions(): SnoozeOption[] {
+export function getSnoozeOptions(): SnoozeOption[] {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 

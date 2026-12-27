@@ -18,6 +18,7 @@ feature-fixtures/
 ├── archive-ready-analyzer/  # IMPLEMENTED — 2 fixtures, baseline 10/10
 │   ├── ar-1-resolved-thread.json
 │   └── ar-2-open-question.json
+├── ask-finder/              # TODO
 ├── sender-lookup/           # TODO (lives in mail-ext-web-search extension)
 ├── style-profiler/          # TODO (interface needs GmailClient mock)
 ├── analysis-edit-learner/   # TODO (interface takes user-edit deltas)

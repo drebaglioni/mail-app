@@ -172,7 +172,7 @@ export function SnippetsEditor() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="font-medium exo-text-primary">Snippets</h3>
+          <h2 className="font-medium exo-text-primary">Snippets</h2>
           <p className="text-sm exo-text-muted">
             Reusable text blocks for <span className="font-medium">{currentAccount?.email}</span>.
             Insert them while composing emails.
@@ -191,7 +191,7 @@ export function SnippetsEditor() {
               onClick={() => setIsCreating(true)}
               className="px-3 py-1.5 text-sm bg-[var(--exo-accent)] text-white rounded hover:bg-[var(--exo-accent)]"
             >
-              + New Snippet
+              New snippet
             </button>
           </div>
         )}
@@ -435,7 +435,7 @@ function SnippetForm({
           disabled={isSaving || !name.trim() || !body.trim()}
           className="px-3 py-1.5 text-sm bg-[var(--exo-accent)] text-white rounded hover:bg-[var(--exo-accent)] disabled:opacity-50"
         >
-          {snippet ? "Save Changes" : "Create Snippet"}
+          {snippet ? "Save changes" : "Create snippet"}
         </button>
       </div>
     </form>

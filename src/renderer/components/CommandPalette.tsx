@@ -1,7 +1,12 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { useAppStore, useThreadedEmails } from "../store";
+import { selectAdvanceThreads, selectOpenThread, useAppStore, useThreadedEmails } from "../store";
 import { splitAddressList, extractFirstName } from "../utils/address-parsing";
-import type { DashboardEmail, IpcResponse } from "../../shared/types";
+import { selectSearchThreads } from "../utils/searchResults";
+import { INBOX_TAB_ID, type DashboardEmail, type IpcResponse } from "../../shared/types";
+import { openNextThread, openTab, setNeedsYou } from "../inbox/actions";
+import { AskBox, Choice } from "../inbox/AskBox";
+import { threadNeedsYou } from "../inbox/inbox-model";
+import { asPrinted } from "../inbox/KeyList";
 
 // --- Action types ---
 
@@ -90,6 +95,56 @@ function fuzzyMatch(text: string, query: string): boolean {
   return words.every((w) => lowerText.includes(w));
 }
 
+type CommandGroup = { title: string; categories: string[] };
+
+const CLASSIC_GROUPS: CommandGroup[] = [
+  "Navigation",
+  "Compose",
+  "Email Actions",
+  "View",
+  "Agents",
+  "Settings",
+  "Appearance",
+  "Accounts",
+].map((category) => ({ title: category, categories: [category] }));
+
+const NEW_LOOK_GROUPS: CommandGroup[] = [
+  { title: "This email", categories: ["Email Actions"] },
+  { title: "Writing", categories: ["Compose"] },
+  { title: "Your mail", categories: ["Navigation", "View", "Agents"] },
+  { title: "Settings", categories: ["Settings", "Appearance"] },
+  { title: "Accounts", categories: ["Accounts"] },
+];
+
+/** In the new look a command has the same name as its button. */
+const NEW_LOOK_NAMES: Record<string, string> = {
+  search: "Search your mail",
+  "compose-new": "Write an email",
+  "reply-all": "Reply to everyone",
+  reply: "Reply",
+  forward: "Forward",
+  archive: "Archive",
+  trash: "Delete",
+  snooze: "Snooze",
+  star: "Star or unstar",
+  "refresh-inbox": "Check for new mail",
+  "open-settings": "Settings",
+  "show-shortcuts": "Keyboard shortcuts",
+  "instant-intro": "Reply to an introduction, moving them to Bcc",
+  "run-with-agents": "Ask the AI",
+};
+
+/** Takes a thread off the screen. The new look then moves on to the next, like its E key does. */
+function removeThread(threadId: string, emailIds: string[]): void {
+  const state = useAppStore.getState();
+  const isSearching = state.activeSearchQuery !== null;
+  const list = isSearching ? selectSearchThreads(state) : selectAdvanceThreads(state);
+  state.removeEmailsAndAdvance(emailIds, null, null);
+  if (state.inboxDesign !== "new") return;
+  if (isSearching) for (const id of emailIds) state.removeSearchResult(id);
+  openNextThread(list, threadId);
+}
+
 // --- Component ---
 
 interface CommandPaletteProps {
@@ -109,6 +164,7 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
     selectedThreadId,
     viewMode,
     themePreference,
+    inboxDesign,
     inboxDensity,
     openSearch,
     openCompose,
@@ -135,6 +191,7 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
   const actions: CommandAction[] = useMemo(() => {
     const hasSelectedEmail = !!selectedEmailId;
     const hasSelectedThread = !!selectedThreadId;
+    const openThread = inboxDesign === "new" ? selectOpenThread(useAppStore.getState()) : undefined;
 
     const allActions: CommandAction[] = [
       // --- Search & Navigation ---
@@ -153,9 +210,27 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
         shortcut: "g i",
         icon: ICONS.mail,
         execute: () => {
+          if (inboxDesign === "new") {
+            openTab(INBOX_TAB_ID);
+            return;
+          }
           setViewMode("split");
           useAppStore.getState().clearActiveSearch();
         },
+      },
+      {
+        id: "go-to-sent",
+        label: "Go to sent mail",
+        category: "Navigation",
+        available: () => inboxDesign === "new",
+        execute: () => openTab("__sent__"),
+      },
+      {
+        id: "go-to-snoozed",
+        label: "Go to snoozed mail",
+        category: "Navigation",
+        available: () => inboxDesign === "new",
+        execute: () => openTab("__snoozed__"),
       },
       {
         id: "go-to-top",
@@ -163,6 +238,8 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
         category: "Navigation",
         shortcut: "g g",
         icon: ICONS.arrowUp,
+        // In the new look an email is always open beside the list
+        available: () => inboxDesign !== "new",
         execute: () => {
           if (threads.length > 0) {
             setSelectedThreadId(threads[0].threadId);
@@ -237,10 +314,9 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
             const threadEmails = state.emails.filter((e) => e.threadId === state.selectedThreadId);
             const threadAccountId = threadEmails[0]?.accountId ?? state.currentAccountId;
             if (!threadAccountId) return;
-            state.removeEmailsAndAdvance(
+            removeThread(
+              state.selectedThreadId,
               threadEmails.map((e) => e.id),
-              null,
-              null,
             );
             state.addUndoAction({
               id: `archive-${state.selectedThreadId}-${Date.now()}`,
@@ -267,10 +343,9 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
             const threadEmails = state.emails.filter((e) => e.threadId === state.selectedThreadId);
             const threadAccountId = threadEmails[0]?.accountId ?? state.currentAccountId;
             if (!threadAccountId) return;
-            state.removeEmailsAndAdvance(
+            removeThread(
+              state.selectedThreadId,
               threadEmails.map((e) => e.id),
-              null,
-              null,
             );
             state.addUndoAction({
               id: `trash-${state.selectedThreadId}-${Date.now()}`,
@@ -350,9 +425,28 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
         },
       },
       {
+        id: "needs-you",
+        label: openThread && threadNeedsYou(openThread) ? "Not for me" : "Needs me",
+        category: "Email Actions",
+        shortcut: "i",
+        available: () => openThread !== undefined,
+        execute: () => {
+          if (openThread) setNeedsYou(openThread, !threadNeedsYou(openThread));
+        },
+      },
+      {
+        id: "move",
+        label: "Move to a tab",
+        category: "Email Actions",
+        shortcut: "v",
+        available: () => openThread !== undefined,
+        execute: () => useAppStore.getState().setShowMoveMenu(true),
+      },
+      {
         id: "star",
         label: "Star / Unstar email",
         category: "Email Actions",
+        shortcut: inboxDesign === "new" ? "s" : undefined,
         icon: ICONS.star,
         available: () => hasSelectedEmail,
         execute: () => {
@@ -389,6 +483,7 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
         label: viewMode === "split" ? "Switch to full view" : "Switch to split view",
         category: "View",
         icon: ICONS.layout,
+        available: () => inboxDesign !== "new",
         execute: () => {
           setViewMode(viewMode === "split" ? "full" : "split");
         },
@@ -471,7 +566,7 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
         id: "density-default",
         label: "Spacious density",
         category: "Appearance",
-        available: () => inboxDensity !== "default",
+        available: () => inboxDesign !== "new" && inboxDensity !== "default",
         execute: () => {
           setInboxDensity("default");
           window.api.settings.set({ inboxDensity: "default" });
@@ -481,7 +576,7 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
         id: "density-compact",
         label: "Compact density",
         category: "Appearance",
-        available: () => inboxDensity !== "compact",
+        available: () => inboxDesign !== "new" && inboxDensity !== "compact",
         execute: () => {
           setInboxDensity("compact");
           window.api.settings.set({ inboxDensity: "compact" });
@@ -696,6 +791,7 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
     selectedThreadId,
     viewMode,
     themePreference,
+    inboxDesign,
     inboxDensity,
     emails,
     threads,
@@ -720,31 +816,25 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
   // Filter actions by query
   const filteredActions = useMemo(() => {
     if (!query.trim()) return actions;
-    return actions.filter((a) => fuzzyMatch(a.label, query) || fuzzyMatch(a.category, query));
-  }, [actions, query]);
+    return actions.filter(
+      (a) =>
+        fuzzyMatch(a.label, query) ||
+        fuzzyMatch(a.category, query) ||
+        (inboxDesign === "new" && fuzzyMatch(NEW_LOOK_NAMES[a.id] ?? "", query)),
+    );
+  }, [actions, query, inboxDesign]);
 
   // Group filtered actions by category
-  const groupedActions = useMemo(() => {
-    const groups: { category: string; actions: CommandAction[] }[] = [];
-    const categoryOrder = [
-      "Navigation",
-      "Compose",
-      "Email Actions",
-      "View",
-      "Agents",
-      "Settings",
-      "Appearance",
-      "Accounts",
-    ];
-
-    for (const cat of categoryOrder) {
-      const catActions = filteredActions.filter((a) => a.category === cat);
-      if (catActions.length > 0) {
-        groups.push({ category: cat, actions: catActions });
-      }
-    }
-    return groups;
-  }, [filteredActions]);
+  const groupedActions = useMemo(
+    () =>
+      (inboxDesign === "new" ? NEW_LOOK_GROUPS : CLASSIC_GROUPS)
+        .map(({ title, categories }) => ({
+          category: title,
+          actions: filteredActions.filter((a) => categories.includes(a.category)),
+        }))
+        .filter((group) => group.actions.length > 0),
+    [filteredActions, inboxDesign],
+  );
 
   // Flat list for keyboard navigation
   const flatList = useMemo(() => groupedActions.flatMap((g) => g.actions), [groupedActions]);
@@ -806,6 +896,44 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
 
   // Build a flat index counter for data-index attributes
   let flatIndex = 0;
+
+  if (inboxDesign === "new") {
+    return (
+      <AskBox
+        label="Commands"
+        placeholder="What do you want to do?"
+        currentIndex={selectedIndex}
+        inputRef={inputRef}
+        value={query}
+        onChange={setQuery}
+        onKeyDown={handleKeyDown}
+        onClose={onClose}
+      >
+        <div className="inbox-choices">
+          {groupedActions.map(({ category, actions: catActions }) => (
+            <section key={category}>
+              <h3>{category}</h3>
+              {catActions.map((action) => {
+                const index = flatIndex++;
+                return (
+                  <Choice
+                    key={action.id}
+                    isCurrent={index === selectedIndex}
+                    shortcut={action.shortcut && asPrinted(action.shortcut)}
+                    onClick={() => executeAction(action)}
+                    onMouseEnter={() => setSelectedIndex(index)}
+                  >
+                    {NEW_LOOK_NAMES[action.id] ?? action.label}
+                  </Choice>
+                );
+              })}
+            </section>
+          ))}
+          {groupedActions.length === 0 && <p>Nothing here does that</p>}
+        </div>
+      </AskBox>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center pt-24">

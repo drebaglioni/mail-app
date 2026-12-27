@@ -1,11 +1,13 @@
-import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { useVirtualizer } from "@tanstack/react-virtual";
 import {
-  HEURISTIC_ANALYSIS_REASON,
-  INBOX_TAB_ID,
-  type InboxSplit,
-  type LocalDraft,
-} from "../../shared/types";
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type MouseEvent,
+} from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { INBOX_TAB_ID, type InboxSplit, type LocalDraft } from "../../shared/types";
 import {
   isPlainList,
   selectInbox,
@@ -13,38 +15,30 @@ import {
   useAppStore,
   type EmailThread,
 } from "../store";
-import { BatchActionBar } from "../components/BatchActionBar";
-import {
-  archiveThreads,
-  batchArchive,
-  batchMarkUnread,
-  batchToggleStar,
-  batchTrash,
-} from "../hooks/useBatchActions";
+import { archiveThreads } from "../hooks/useBatchActions";
 import { useBodyPreload } from "../hooks/useBodyPreload";
 import { getSenderIdentity } from "../services/email-capsule";
-import { decodeHtmlEntities } from "../utils/decode-html-entities";
 import { openLocalDraft } from "../utils/open-local-draft";
 import { openThread, removeTab, toggleGroup } from "./actions";
 import type { InboxModel, MailGroup } from "./inbox-model";
 import type { KeyLabel } from "./key-email";
-import { Seal, shortDate } from "./sender";
-import { TabBar } from "./TabBar";
+import { shortDate } from "./short-date";
+import { ThreadRow } from "./ThreadRow";
 
 type Item =
   | { kind: "heading"; text: string }
-  | { kind: "person"; thread: EmailThread; label: KeyLabel | undefined }
-  | { kind: "small"; thread: EmailThread }
+  | { kind: "thread"; thread: EmailThread; needsYou?: boolean; label?: KeyLabel }
   | { kind: "draft"; draft: LocalDraft }
+  | { kind: "rule" }
   | { kind: "group"; group: MailGroup; isOpen: boolean };
 
 // Must match the heights in inbox.css
 const HEIGHT: Record<Item["kind"], number> = {
-  heading: 40,
-  person: 64,
-  small: 46,
-  draft: 46,
-  group: 46,
+  heading: 48,
+  thread: 59,
+  draft: 59,
+  rule: 25,
+  group: 30,
 };
 const PRELOAD_NEIGHBORS = 10;
 
@@ -67,114 +61,80 @@ function countPeople(threads: EmailThread[]): number {
     .size;
 }
 
-export function peopleHeading(needsYou: EmailThread[]): string {
+function inboxHeading({ needsYou, unsorted }: InboxModel): string {
   const count = countPeople(needsYou);
-  if (count === 0) return "All clear";
-  return `${NUMBERS[count] ?? count} ${count === 1 ? "person needs" : "people need"} you`;
-}
-
-/** What the sender wants, or how the email starts if Exo hasn't worked it out. */
-function wants(thread: EmailThread): string {
-  const reason = thread.analysis?.reason;
-  if (reason && reason !== HEURISTIC_ANALYSIS_REASON) return reason;
-  return decodeHtmlEntities(thread.latestReceivedEmail.snippet ?? thread.subject);
+  if (count > 0) {
+    return `${NUMBERS[count] ?? count} ${count === 1 ? "person needs" : "people need"} you`;
+  }
+  // Someone may be waiting in there, so it is too early to say all clear
+  return unsorted.length > 0 ? "Not sorted yet" : "All clear";
 }
 
 function inboxItems(inbox: InboxModel, drafts: LocalDraft[], openGroup: string | null): Item[] {
   const section = (text: string, items: Item[]): Item[] =>
     items.length > 0 ? [{ kind: "heading", text }, ...items] : [];
-  const small = (threads: EmailThread[]) =>
-    threads.map((thread): Item => ({ kind: "small", thread }));
+  const rows = (threads: EmailThread[]) =>
+    threads.map((thread): Item => ({ kind: "thread", thread }));
 
-  return [
+  const items: Item[] = [
     ...inbox.needsYou.map(
       (thread): Item => ({
-        kind: "person",
+        kind: "thread",
         thread,
+        needsYou: true,
         label: inbox.keyEmails.get(thread.threadId),
       }),
     ),
-    ...section("Not sorted yet", small(inbox.unsorted)),
-    ...section("Good to know, no reply needed", small(inbox.goodToKnow)),
+    // With nobody waiting, the heading above the list already says this
+    ...(inbox.needsYou.length === 0
+      ? rows(inbox.unsorted)
+      : section("Not sorted yet", rows(inbox.unsorted))),
+    ...section("Worth a look", rows(inbox.worthALook)),
     ...section(
       "Drafts you started",
       drafts.map((draft): Item => ({ kind: "draft", draft })),
     ),
-    ...section(
-      "Everything else",
-      inbox.groups.flatMap((group): Item[] => {
-        const isOpen = group.id === openGroup;
-        return [{ kind: "group", group, isOpen }, ...(isOpen ? small(group.threads) : [])];
-      }),
-    ),
   ];
+  const groups = inbox.groups.flatMap((group): Item[] => {
+    const isOpen = group.id === openGroup;
+    return [{ kind: "group", group, isOpen }, ...(isOpen ? rows(group.threads) : [])];
+  });
+  return items.length > 0 && groups.length > 0
+    ? [...items, { kind: "rule" }, ...groups]
+    : [...items, ...groups];
 }
 
-const ThreadRow = memo(function ThreadRow({
-  thread,
-  tall,
-  label,
-  isCurrent,
-  isChecked,
-  onClick,
-}: {
-  thread: EmailThread;
-  tall: boolean;
-  label?: KeyLabel;
-  isCurrent: boolean;
-  isChecked: boolean;
-  onClick: (thread: EmailThread, event: React.MouseEvent) => void;
-}) {
-  const { name } = getSenderIdentity({ from: thread.displaySender });
-  return (
-    <button
-      className={tall ? "inbox-row" : "inbox-row inbox-row-small"}
-      data-thread-id={thread.threadId}
-      data-tone={label?.tone}
-      data-checked={isChecked || undefined}
-      data-unread={thread.isUnread || undefined}
-      aria-current={isCurrent}
-      onClick={(event) => onClick(thread, event)}
-    >
-      <Seal from={thread.displaySender} />
-      <b>{name}</b>
-      <span className="inbox-row-why">
-        {tall ? wants(thread) : decodeHtmlEntities(thread.subject)}
-      </span>
-      {label ? <strong>{label.text}</strong> : <time>{shortDate(thread.latestReceivedDate)}</time>}
-    </button>
-  );
-});
-
 function GroupRow({ group, isOpen }: { group: MailGroup; isOpen: boolean }) {
-  const senders = [
-    ...new Set(group.threads.map((t) => getSenderIdentity({ from: t.displaySender }).name)),
-  ];
+  // Named, so someone filed here by mistake can be spotted without opening it
+  const names =
+    group.id === "good-to-know"
+      ? [
+          ...new Set(group.threads.map((t) => getSenderIdentity({ from: t.displaySender }).name)),
+        ].join(", ")
+      : null;
   return (
-    <div className="inbox-group" data-group={group.id}>
+    <div className="inbox-group" data-open={isOpen}>
       <button onClick={() => toggleGroup(group)} aria-expanded={isOpen}>
-        <span className="inbox-group-count">{group.threads.length}</span>
-        <b>{group.label}</b>
-        <span className="inbox-row-why">{senders.slice(0, 5).join(", ")}</span>
+        {group.label}
+        {names && <span>{names}</span>}
       </button>
       <button
-        className="inbox-group-clear"
         onClick={() => archiveThreads(group.threads)}
         aria-label={`Archive all in ${group.label}`}
       >
-        Clear
+        Archive all
       </button>
+      <span>{group.threads.length}</span>
     </div>
   );
 }
 
 function DraftRow({ draft }: { draft: LocalDraft }) {
   return (
-    <button className="inbox-row inbox-row-small" onClick={() => openLocalDraft(draft)}>
-      <Seal from={draft.to[0] ?? "?"} />
+    <button className="inbox-row" onClick={() => openLocalDraft(draft)}>
       <b>{draft.to[0] ? getSenderIdentity({ from: draft.to[0] }).name : "No one yet"}</b>
-      <span className="inbox-row-why">{draft.subject || "No subject"}</span>
       <time>{shortDate(draft.updatedAt)}</time>
+      <span>{draft.subject || draft.bodyText || "No subject"}</span>
     </button>
   );
 }
@@ -182,13 +142,14 @@ function DraftRow({ draft }: { draft: LocalDraft }) {
 function ListHeading({ inbox, tab }: { inbox: InboxModel; tab: InboxSplit | undefined }) {
   const splitId = useAppStore((s) => s.currentSplitId);
   const hasEmails = useAppStore((s) => s.emails.length > 0);
+  const progress = useAppStore((s) =>
+    Object.values(s.syncProgress).find((p) => p && p.fetched < p.total),
+  );
   if (tab) {
     return (
       <div className="inbox-say">
         <h2>{tab.name}</h2>
-        <button className="inbox-quiet" onClick={() => void removeTab(tab)}>
-          Remove this tab
-        </button>
+        <button onClick={() => void removeTab(tab)}>Remove this tab</button>
       </div>
     );
   }
@@ -197,18 +158,23 @@ function ListHeading({ inbox, tab }: { inbox: InboxModel; tab: InboxSplit | unde
       ? "Sent"
       : "Snoozed"
     : hasEmails
-      ? peopleHeading(inbox.needsYou)
+      ? inboxHeading(inbox)
       : "Getting your mail";
   return (
     <div className="inbox-say">
       <h2 aria-live="polite">{text}</h2>
+      {progress && (
+        <p>
+          {progress.fetched.toLocaleString()} of {progress.total.toLocaleString()}
+        </p>
+      )}
     </div>
   );
 }
 
-function handleRowClick(thread: EmailThread, event: React.MouseEvent): void {
+function handleRowClick(thread: EmailThread, event: MouseEvent): void {
   const state = useAppStore.getState();
-  const onSeal = event.target instanceof Element && event.target.closest(".inbox-seal") !== null;
+  const onCheck = event.target instanceof Element && event.target.closest(".inbox-check") !== null;
 
   if (event.shiftKey) {
     const anchor = state.lastSelectedThreadId ?? state.selectedThreadId;
@@ -222,7 +188,7 @@ function handleRowClick(thread: EmailThread, event: React.MouseEvent): void {
     state.setLastSelectedThreadId(thread.threadId);
     return;
   }
-  if (event.metaKey || event.ctrlKey || onSeal) {
+  if (event.metaKey || event.ctrlKey || onCheck) {
     state.toggleThreadSelected(thread.threadId);
     return;
   }
@@ -230,7 +196,7 @@ function handleRowClick(thread: EmailThread, event: React.MouseEvent): void {
   openThread(thread);
 }
 
-export function InboxList() {
+export function InboxList({ isHidden }: { isHidden: boolean }) {
   const inbox = useAppStore(selectInbox);
   const { threads: listed } = useAppStore(selectSplitFilteredThreads);
   const splitId = useAppStore((s) => s.currentSplitId);
@@ -240,7 +206,8 @@ export function InboxList() {
   const selectedThreadId = useAppStore((s) => s.selectedThreadId);
   const checkedIds = useAppStore((s) => s.selectedThreadIds);
   const tab = inbox.tabs.find(({ split }) => split.id === inbox.activeTabId)?.split;
-  const showsInbox = inbox.activeTabId === INBOX_TAB_ID && !isPlainList(splitId);
+  const isPlain = isPlainList(splitId);
+  const showsInbox = inbox.activeTabId === INBOX_TAB_ID && !isPlain;
 
   const items = useDeferredValue(
     useMemo(
@@ -251,7 +218,7 @@ export function InboxList() {
               localDrafts.filter((draft) => !accountId || draft.accountId === accountId),
               openGroup,
             )
-          : listed.map((thread): Item => ({ kind: "small", thread })),
+          : listed.map((thread): Item => ({ kind: "thread", thread })),
       [showsInbox, inbox, localDrafts, accountId, openGroup, listed],
     ),
   );
@@ -299,48 +266,39 @@ export function InboxList() {
     ]),
   ]);
 
-  const { selectAllThreads, clearSelectedThreads, setShowSnoozeMenu } = useAppStore.getState();
-
   return (
-    <section className="inbox-list" aria-label="Email">
-      <TabBar inbox={inbox} />
-      <ListHeading inbox={inbox} tab={tab} />
-      <BatchActionBar
-        selectedCount={checkedIds.size}
-        totalCount={listed.length}
-        onArchive={batchArchive}
-        onTrash={batchTrash}
-        onMarkUnread={batchMarkUnread}
-        onToggleStar={batchToggleStar}
-        onSnooze={() => setShowSnoozeMenu(true)}
-        onSelectAll={() => selectAllThreads(listed.map((thread) => thread.threadId))}
-        onClearSelection={clearSelectedThreads}
-      />
+    <section
+      className="inbox-list"
+      aria-label="Email"
+      style={{ display: isHidden ? "none" : undefined }}
+    >
+      <ListHeading inbox={inbox} tab={isPlain ? undefined : tab} />
       <div ref={scrollRef} className="inbox-scroll" data-testid="inbox-rows">
-        {items.length === 0 && tab && (
-          <p className="inbox-none">Nothing here yet. New mail that fits will land here.</p>
+        {items.length === 0 && !showsInbox && (
+          <p className="inbox-none">
+            {isPlain ? "Nothing here." : "Nothing here yet. New mail that fits will land here."}
+          </p>
         )}
         <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
           {rows.map(({ index, key, start, size }) => {
             const item = items[index];
             if (!item) return null;
-            const isCurrent = "thread" in item && item.thread.threadId === selectedThreadId;
             return (
               <div
                 key={key}
                 className="inbox-item"
-                data-current={isCurrent || undefined}
                 style={{ height: size, transform: `translateY(${start}px)` }}
               >
                 {item.kind === "heading" && <h3>{item.text}</h3>}
+                {item.kind === "rule" && <hr />}
                 {item.kind === "group" && <GroupRow group={item.group} isOpen={item.isOpen} />}
                 {item.kind === "draft" && <DraftRow draft={item.draft} />}
-                {(item.kind === "person" || item.kind === "small") && (
+                {item.kind === "thread" && (
                   <ThreadRow
                     thread={item.thread}
-                    tall={item.kind === "person"}
-                    label={item.kind === "person" ? item.label : undefined}
-                    isCurrent={isCurrent}
+                    needsYou={item.needsYou}
+                    label={item.label}
+                    isCurrent={item.thread.threadId === selectedThreadId}
                     isChecked={checkedIds.has(item.thread.threadId)}
                     onClick={handleRowClick}
                   />

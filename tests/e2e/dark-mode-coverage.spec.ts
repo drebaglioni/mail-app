@@ -163,12 +163,12 @@ test.describe("Dark Mode Coverage Gaps", () => {
     await page.waitForTimeout(300);
 
     // Verify expired banner is visible
-    await expect(page.locator("text=session expired")).toBeVisible({
+    await expect(page.locator("text=is signed out")).toBeVisible({
       timeout: 3000,
     });
 
-    // Check Re-authenticate button styling
-    const reauthButton = page.locator("button:has-text('Re-authenticate')");
+    // Check Sign in again button styling
+    const reauthButton = page.locator("button:has-text('Sign in again')");
     await expect(reauthButton).toBeVisible();
 
     const buttonBg = await reauthButton.evaluate(
@@ -182,7 +182,7 @@ test.describe("Dark Mode Coverage Gaps", () => {
     const bannerTextColor = await page.evaluate(() => {
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       while (walker.nextNode()) {
-        if (walker.currentNode.textContent?.includes("session expired")) {
+        if (walker.currentNode.textContent?.includes("is signed out")) {
           const parent = walker.currentNode.parentElement;
           if (parent) return window.getComputedStyle(parent).color;
         }
@@ -204,7 +204,7 @@ test.describe("Dark Mode Coverage Gaps", () => {
     }, accountId!);
     await page.waitForTimeout(300);
 
-    await expect(page.locator("text=session expired")).not.toBeVisible();
+    await expect(page.locator("text=is signed out")).not.toBeVisible();
   });
 
   test("batch action bar has dark selected styling", async () => {

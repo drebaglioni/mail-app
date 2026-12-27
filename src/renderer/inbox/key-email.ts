@@ -43,7 +43,8 @@ export function keyLabelFor(
   email: Pick<DashboardEmail, "subject" | "snippet" | "date" | "analysis">,
   now: Date,
 ): KeyLabel | null {
-  const text = [email.subject, email.snippet, email.analysis?.reason].filter(Boolean).join("\n");
+  const { subject, snippet, analysis } = email;
+  const text = [subject, snippet, analysis?.reason, analysis?.ask].filter(Boolean).join("\n");
 
   const days = daysUntilDue(text, new Date(email.date), now);
   if (days !== null && days < 0 && days >= -OVERDUE_DAYS) return { text: "Overdue", tone: "due" };

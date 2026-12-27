@@ -56,7 +56,7 @@ const MentionList = forwardRef<MentionListRef, MentionListProps>(({ items, comma
 
   return (
     <div
-      className="exo-elevated border exo-border-subtle rounded-lg shadow-lg dark:shadow-xl dark:shadow-black/50 max-h-60 overflow-y-auto z-50"
+      className="exo-suggestions exo-elevated border exo-border-subtle rounded-lg shadow-lg dark:shadow-xl dark:shadow-black/50 max-h-60 overflow-y-auto z-50"
       data-testid="mention-dropdown"
     >
       {items.map((item, index) => (

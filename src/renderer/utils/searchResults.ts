@@ -1,14 +1,14 @@
+import { createSelector } from "reselect";
 import type { DashboardEmail } from "../../shared/types";
-import { groupByThread, type EmailThread } from "../store";
+import { groupByThread, type EmailThread, type useAppStore } from "../store";
+
+type AppState = ReturnType<typeof useAppStore.getState>;
 
 /**
  * Merge local and remote search results, deduplicate by email ID,
  * and sort by date descending (most recent first).
- *
- * Shared between the rendered list (App.tsx) and keyboard navigation
- * (useKeyboardShortcuts.ts) so they always agree on order.
  */
-export function mergeAndSortSearchResults(
+function mergeAndSortSearchResults(
   localResults: readonly DashboardEmail[],
   remoteResults: readonly DashboardEmail[],
 ): DashboardEmail[] {
@@ -36,7 +36,7 @@ export function mergeAndSortSearchResults(
  * Merge, deduplicate, and group search results into threads.
  * Uses the same groupByThread logic as the main inbox view.
  */
-export function mergeAndThreadSearchResults(
+function mergeAndThreadSearchResults(
   localResults: readonly DashboardEmail[],
   remoteResults: readonly DashboardEmail[],
   currentUserEmail?: string,
@@ -51,3 +51,16 @@ export function mergeAndThreadSearchResults(
   );
   return threads;
 }
+
+/**
+ * Everything the open search found. Shared between the rendered list and
+ * keyboard navigation so they always agree on order.
+ */
+export const selectSearchThreads = createSelector(
+  [
+    (s: AppState) => s.activeSearchResults,
+    (s: AppState) => s.remoteSearchResults,
+    (s: AppState) => s.accounts.find((account) => account.id === s.currentAccountId)?.email,
+  ],
+  mergeAndThreadSearchResults,
+);

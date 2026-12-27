@@ -235,7 +235,7 @@ export function AddressInput({
   return (
     <div
       data-testid={`address-input-${label.toLowerCase()}`}
-      className={`relative flex items-center gap-2 py-1.5 border-b transition-colors ${
+      className={`exo-address-line relative flex items-center gap-2 py-1.5 border-b transition-colors ${
         isDragOver
           ? "border-[var(--exo-accent)] bg-[var(--exo-accent-soft)]"
           : "border-[var(--exo-border-subtle)]"
@@ -334,7 +334,7 @@ export function AddressInput({
         <div
           ref={suggestionsRef}
           data-testid="autocomplete-dropdown"
-          className="absolute left-[calc(2.5rem+0.5rem)] top-full mt-0.5 w-[calc(100%-2.5rem-0.5rem)] bg-[var(--exo-bg-elevated)] border border-[var(--exo-border-subtle)] rounded-lg shadow-xl shadow-black/50 max-h-60 overflow-y-auto z-50"
+          className="exo-suggestions absolute left-[calc(2.5rem+0.5rem)] top-full mt-0.5 w-[calc(100%-2.5rem-0.5rem)] bg-[var(--exo-bg-elevated)] border border-[var(--exo-border-subtle)] rounded-lg shadow-xl shadow-black/50 max-h-60 overflow-y-auto z-50"
           onMouseDown={(e) => e.preventDefault()}
         >
           {suggestions.map((suggestion, index) => (

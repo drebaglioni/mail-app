@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useAppStore } from "../store";
+import { AiAnswer } from "../inbox/AiAnswer";
+import { AskBox, Choice } from "../inbox/AskBox";
 import type { AgentContext } from "../../shared/agent-types";
 import { trackEvent } from "../services/posthog";
 
@@ -173,6 +175,9 @@ export function AgentCommandPalette({ isOpen, onClose }: AgentCommandPaletteProp
     emails,
     startAgentTask,
     setGlobalAgentTaskKey,
+    agentTasks,
+    cancelAgentTask,
+    inboxDesign,
   } = useAppStore();
 
   const hasEmail = Boolean(selectedEmailId);
@@ -262,6 +267,18 @@ export function AgentCommandPalette({ isOpen, onClose }: AgentCommandPaletteProp
     }
   }, [selectedIndex]);
 
+  // The task key is the emailId when an email is selected, draft key for
+  // local drafts, or a global sentinel for general tasks.
+  const taskKey =
+    selectedEmailId && selectedEmail
+      ? selectedEmailId
+      : selectedDraftId && selectedDraft
+        ? `draft:${selectedDraftId}`
+        : GLOBAL_AGENT_KEY;
+  const task = agentTasks[taskKey];
+  // Drafting in the background makes tasks too, but with no question to answer
+  const answered = inboxDesign === "new" && task?.prompt ? task : undefined;
+
   const handleSubmit = useCallback(
     async (prompt: string) => {
       if (!prompt.trim()) return;
@@ -287,19 +304,13 @@ export function AgentCommandPalette({ isOpen, onClose }: AgentCommandPaletteProp
         userName: fallbackAccount?.displayName ?? currentAccount?.displayName,
       };
 
-      // The task key is the emailId when an email is selected, draft key for
-      // local drafts, or a global sentinel for general tasks.
-      let taskKey: string;
-
       if (selectedEmailId && selectedEmail) {
-        taskKey = selectedEmailId;
         context.currentEmailId = selectedEmailId;
         context.currentThreadId = selectedThreadId ?? undefined;
         context.emailSubject = selectedEmail.subject;
         context.emailFrom = selectedEmail.from;
         context.emailBody = selectedEmail.body ? stripHtml(selectedEmail.body) : undefined;
       } else if (selectedDraftId && selectedDraft) {
-        taskKey = `draft:${selectedDraftId}`;
         context.currentDraftId = selectedDraftId;
         context.currentThreadId = selectedDraft.threadId;
         context.emailSubject = selectedDraft.subject;
@@ -307,7 +318,6 @@ export function AgentCommandPalette({ isOpen, onClose }: AgentCommandPaletteProp
         context.emailBody =
           selectedDraft.bodyText || stripHtml(selectedDraft.bodyHtml) || undefined;
       } else {
-        taskKey = GLOBAL_AGENT_KEY;
         setGlobalAgentTaskKey(GLOBAL_AGENT_KEY);
       }
 
@@ -320,8 +330,9 @@ export function AgentCommandPalette({ isOpen, onClose }: AgentCommandPaletteProp
         provider_count: effectiveProviderIds.length,
       });
 
-      // Close palette immediately for responsiveness
-      onClose();
+      // The new look answers in the box. Classic closes it for responsiveness
+      if (inboxDesign === "new") setQuery("");
+      else onClose();
 
       // Await the IPC result — if the backend fails to start (missing worker, bad API key, etc.)
       // we need to surface the error so the user doesn't see "Running" forever.
@@ -351,6 +362,8 @@ export function AgentCommandPalette({ isOpen, onClose }: AgentCommandPaletteProp
       selectedDraft,
       startAgentTask,
       setGlobalAgentTaskKey,
+      taskKey,
+      inboxDesign,
       onClose,
     ],
   );
@@ -376,16 +389,83 @@ export function AgentCommandPalette({ isOpen, onClose }: AgentCommandPaletteProp
           e.stopPropagation();
           if (query.trim()) {
             handleSubmit(query);
-          } else if (filteredActions[selectedIndex]) {
+          } else if (!answered && filteredActions[selectedIndex]) {
             handleSubmit(filteredActions[selectedIndex].label);
           }
           break;
       }
     },
-    [filteredActions, selectedIndex, query, handleSubmit, onClose],
+    [filteredActions, selectedIndex, query, answered, handleSubmit, onClose],
   );
 
   if (!isOpen) return null;
+
+  if (inboxDesign === "new") {
+    const subject =
+      selectedEmail?.subject ?? (selectedDraft && (selectedDraft.subject || "a draft"));
+    const isTyping = query.trim() !== "";
+    return (
+      <AskBox
+        label="Ask the AI"
+        placeholder={
+          answered
+            ? "Ask something else"
+            : subject
+              ? "What should the AI do with this?"
+              : "What should the AI do?"
+        }
+        currentIndex={selectedIndex}
+        inputRef={inputRef}
+        value={query}
+        onChange={setQuery}
+        onKeyDown={handleKeyDown}
+        onClose={onClose}
+      >
+        {subject && <p className="inbox-about">About “{subject}”</p>}
+        {answered && !isTyping ? (
+          <AiAnswer
+            task={answered}
+            onStop={() => {
+              void window.api.agent.cancel(answered.taskId);
+              cancelAgentTask(answered.taskId);
+            }}
+            onRetry={() => void handleSubmit(answered.prompt)}
+          />
+        ) : (
+          <div className="inbox-choices">
+            {filteredActions.map((action, index) => (
+              <Choice
+                key={action.id}
+                isCurrent={index === selectedIndex && !isTyping}
+                onClick={() => void handleSubmit(action.label)}
+                onMouseEnter={() => setSelectedIndex(index)}
+              >
+                {action.label}
+              </Choice>
+            ))}
+            {isTyping && (
+              <Choice isCurrent onClick={() => void handleSubmit(query)}>
+                Ask “{query.trim()}”
+              </Choice>
+            )}
+          </div>
+        )}
+        {availableProviders.length > 1 && (
+          <p className="inbox-which">
+            {availableProviders.map(({ id, name }) => (
+              <button
+                key={id}
+                aria-pressed={selectedAgentIds.includes(id)}
+                onClick={() => setSelectedAgentIds([id])}
+              >
+                {name.replace(/ Agent$/, "")}
+              </button>
+            ))}
+          </p>
+        )}
+      </AskBox>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center pt-24">

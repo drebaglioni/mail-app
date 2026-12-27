@@ -207,15 +207,7 @@ export function registerGmailIpc(): void {
               accountId: accountId || "default",
               analysis:
                 dbEmail.analysis ??
-                (expectedAnalysis
-                  ? {
-                      needsReply: expectedAnalysis.needsReply,
-                      reason: expectedAnalysis.reason,
-                      senderType: expectedAnalysis.senderType,
-                      automatedCategory: expectedAnalysis.automatedCategory,
-                      analyzedAt: Date.now(),
-                    }
-                  : undefined),
+                (expectedAnalysis ? { ...expectedAnalysis, analyzedAt: Date.now() } : undefined),
               draft: dbEmail.draft,
             };
           });
@@ -277,13 +269,7 @@ export function registerGmailIpc(): void {
           data: {
             ...email,
             analysis: expectedAnalysis
-              ? {
-                  needsReply: expectedAnalysis.needsReply,
-                  reason: expectedAnalysis.reason,
-                  senderType: expectedAnalysis.senderType,
-                  automatedCategory: expectedAnalysis.automatedCategory,
-                  analyzedAt: Date.now(),
-                }
+              ? { ...expectedAnalysis, analyzedAt: Date.now() }
               : undefined,
           },
         };

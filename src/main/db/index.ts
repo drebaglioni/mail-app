@@ -20,6 +20,7 @@ import type {
 import { HEURISTIC_ANALYSIS_REASON } from "../../shared/types";
 import { createLogger } from "../services/logger";
 import {
+  SAVE_ANALYSIS_SQL,
   SAVE_EMAIL_SQL,
   writeAnalysisIfUnchanged,
   writeThreadArchiveKeepOverride,
@@ -434,7 +435,7 @@ export function getEmail(emailId: string): DashboardEmail | null {
       e.id, e.account_id as accountId, e.thread_id as threadId, e.subject, e.from_address as "from",
       e.to_address as "to", e.cc_address as "cc", e.bcc_address as "bcc", e.body, e.snippet, e.date, e.label_ids as labelIds, e.attachments as attachmentsJson,
       e.message_id as messageId, e.in_reply_to as inReplyTo, e.archive_kept as archiveKept,
-      a.needs_reply as needsReply, a.reason, a.sender_type as senderType, a.automated_category as automatedCategory, a.analyzed_at as analyzedAt,
+      a.needs_reply as needsReply, a.reason, a.sender_type as senderType, a.automated_category as automatedCategory, a.analyzed_at as analyzedAt, a.wants, a.ask,
       d.draft_body as draftBody, d.gmail_draft_id as gmailDraftId, d.status as draftStatus, d.created_at as draftCreatedAt, d.agent_task_id as agentTaskId, d.to_recipients as draftTo, d.cc as draftCc, d.bcc as draftBcc, d.compose_mode as draftComposeMode
     FROM emails e
     LEFT JOIN analyses a ON e.id = a.email_id
@@ -459,7 +460,7 @@ export function getAllEmails(accountId?: string): DashboardEmail[] {
       e.id, e.account_id as accountId, e.thread_id as threadId, e.subject, e.from_address as "from",
       e.to_address as "to", e.cc_address as "cc", e.bcc_address as "bcc", '' as body, e.snippet, e.date, e.label_ids as labelIds, e.attachments as attachmentsJson,
       e.message_id as messageId, e.in_reply_to as inReplyTo, e.archive_kept as archiveKept,
-      a.needs_reply as needsReply, a.reason, a.sender_type as senderType, a.automated_category as automatedCategory, a.analyzed_at as analyzedAt,
+      a.needs_reply as needsReply, a.reason, a.sender_type as senderType, a.automated_category as automatedCategory, a.analyzed_at as analyzedAt, a.wants, a.ask,
       d.draft_body as draftBody, d.gmail_draft_id as gmailDraftId, d.status as draftStatus, d.created_at as draftCreatedAt, d.agent_task_id as agentTaskId, d.to_recipients as draftTo, d.cc as draftCc, d.bcc as draftBcc, d.compose_mode as draftComposeMode
     FROM emails e
     LEFT JOIN analyses a ON e.id = a.email_id
@@ -508,7 +509,7 @@ export function getInboxEmails(accountId?: string): DashboardEmail[] {
       e.id, e.account_id as accountId, e.thread_id as threadId, e.subject, e.from_address as "from",
       e.to_address as "to", e.cc_address as "cc", e.bcc_address as "bcc", '' as body, e.snippet, e.date, e.label_ids as labelIds, e.attachments as attachmentsJson,
       e.message_id as messageId, e.in_reply_to as inReplyTo, e.archive_kept as archiveKept,
-      a.needs_reply as needsReply, a.reason, a.sender_type as senderType, a.automated_category as automatedCategory, a.analyzed_at as analyzedAt,
+      a.needs_reply as needsReply, a.reason, a.sender_type as senderType, a.automated_category as automatedCategory, a.analyzed_at as analyzedAt, a.wants, a.ask,
       d.draft_body as draftBody, d.gmail_draft_id as gmailDraftId, d.status as draftStatus, d.created_at as draftCreatedAt, d.agent_task_id as agentTaskId, d.to_recipients as draftTo, d.cc as draftCc, d.bcc as draftBcc, d.compose_mode as draftComposeMode`;
   const fromJoins = `
     FROM emails e
@@ -646,7 +647,7 @@ export function getSentEmails(accountId: string): DashboardEmail[] {
       e.id, e.account_id as accountId, e.thread_id as threadId, e.subject, e.from_address as "from",
       e.to_address as "to", e.cc_address as "cc", e.bcc_address as "bcc", '' as body, e.snippet, e.date, e.label_ids as labelIds, e.attachments as attachmentsJson,
       e.message_id as messageId, e.in_reply_to as inReplyTo, e.archive_kept as archiveKept,
-      a.needs_reply as needsReply, a.reason, a.sender_type as senderType, a.automated_category as automatedCategory, a.analyzed_at as analyzedAt,
+      a.needs_reply as needsReply, a.reason, a.sender_type as senderType, a.automated_category as automatedCategory, a.analyzed_at as analyzedAt, a.wants, a.ask,
       d.draft_body as draftBody, d.gmail_draft_id as gmailDraftId, d.status as draftStatus, d.created_at as draftCreatedAt, d.agent_task_id as agentTaskId, d.to_recipients as draftTo, d.cc as draftCc, d.bcc as draftBcc, d.compose_mode as draftComposeMode
     FROM emails e
     LEFT JOIN analyses a ON e.id = a.email_id
@@ -678,7 +679,7 @@ export function getEmailsByThread(threadId: string, accountId?: string): Dashboa
       e.id, e.account_id as accountId, e.thread_id as threadId, e.subject, e.from_address as "from",
       e.to_address as "to", e.cc_address as "cc", e.bcc_address as "bcc", e.body, e.snippet, e.date, e.label_ids as labelIds, e.attachments as attachmentsJson,
       e.message_id as messageId, e.in_reply_to as inReplyTo, e.archive_kept as archiveKept,
-      a.needs_reply as needsReply, a.reason, a.sender_type as senderType, a.automated_category as automatedCategory, a.analyzed_at as analyzedAt,
+      a.needs_reply as needsReply, a.reason, a.sender_type as senderType, a.automated_category as automatedCategory, a.analyzed_at as analyzedAt, a.wants, a.ask,
       d.draft_body as draftBody, d.gmail_draft_id as gmailDraftId, d.status as draftStatus, d.created_at as draftCreatedAt, d.agent_task_id as agentTaskId, d.to_recipients as draftTo, d.cc as draftCc, d.bcc as draftBcc, d.compose_mode as draftComposeMode
     FROM emails e
     LEFT JOIN analyses a ON e.id = a.email_id
@@ -711,7 +712,7 @@ export function getEmailsByIds(ids: string[]): DashboardEmail[] {
       e.id, e.account_id as accountId, e.thread_id as threadId, e.subject, e.from_address as "from",
       e.to_address as "to", e.cc_address as "cc", e.bcc_address as "bcc", e.body, e.snippet, e.date, e.label_ids as labelIds, e.attachments as attachmentsJson,
       e.message_id as messageId, e.in_reply_to as inReplyTo, e.archive_kept as archiveKept,
-      a.needs_reply as needsReply, a.reason, a.sender_type as senderType, a.automated_category as automatedCategory, a.analyzed_at as analyzedAt,
+      a.needs_reply as needsReply, a.reason, a.sender_type as senderType, a.automated_category as automatedCategory, a.analyzed_at as analyzedAt, a.wants, a.ask,
       d.draft_body as draftBody, d.gmail_draft_id as gmailDraftId, d.status as draftStatus, d.created_at as draftCreatedAt, d.agent_task_id as agentTaskId, d.to_recipients as draftTo, d.cc as draftCc, d.bcc as draftBcc, d.compose_mode as draftComposeMode
     FROM emails e
     LEFT JOIN analyses a ON e.id = a.email_id
@@ -1233,6 +1234,8 @@ function rowToDashboardEmail(row: Record<string, unknown>): DashboardEmail {
       senderType: (row.senderType as "person" | "automated") || undefined,
       automatedCategory: (row.automatedCategory as AutomatedCategory) || undefined,
       analyzedAt: row.analyzedAt as number,
+      ...(row.wants != null && { wants: row.wants as string }),
+      ...(row.ask != null && { ask: row.ask as string }),
     };
   }
 
@@ -1299,10 +1302,7 @@ export function saveAnalysis(
   automatedCategory?: string,
 ): void {
   const db = getDatabase();
-  const stmt = db.prepare(`
-    INSERT OR REPLACE INTO analyses (email_id, needs_reply, reason, sender_type, automated_category, analyzed_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `);
+  const stmt = db.prepare(SAVE_ANALYSIS_SQL);
   stmt.run(
     emailId,
     needsReply ? 1 : 0,
@@ -1311,6 +1311,12 @@ export function saveAnalysis(
     automatedCategory || null,
     Date.now(),
   );
+}
+
+export function saveAsk(emailId: string, { wants, ask }: { wants: string; ask: string }): void {
+  getDatabase()
+    .prepare("UPDATE analyses SET wants = ?, ask = ? WHERE email_id = ?")
+    .run(wants, ask, emailId);
 }
 
 export function saveAnalysisIfUnchanged(

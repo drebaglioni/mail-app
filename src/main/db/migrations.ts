@@ -640,6 +640,19 @@ export const NUMBERED_MIGRATIONS: Migration[] = [
       log.info({ reset }, "Reset legacy automated Other categories for reanalysis");
     },
   },
+  {
+    version: 15,
+    name: "add_what_the_sender_wants",
+    up: (db) => {
+      // Fresh databases have the columns from SCHEMA
+      const columns = db.prepare("PRAGMA table_info(analyses)").all() as Array<{ name: string }>;
+      for (const name of ["wants", "ask"]) {
+        if (columns.length > 0 && !columns.some((column) => column.name === name)) {
+          db.exec(`ALTER TABLE analyses ADD COLUMN ${name} TEXT`);
+        }
+      }
+    },
+  },
 ];
 
 // Frozen migration-local classifier used by migration 9.

@@ -3,9 +3,11 @@ import {
   type DashboardEmail,
   type InboxSplit,
   type IpcResponse,
+  type SnoozedEmail,
 } from "../../shared/types";
 import { isPlainList, selectInbox, useAppStore, type EmailThread } from "../store";
 import { getSenderIdentity } from "../services/email-capsule";
+import { trackEvent } from "../services/posthog";
 import { useNotice } from "./notice";
 import type { MailGroup } from "./inbox-model";
 
@@ -17,14 +19,35 @@ export function isWritingNewEmail(): boolean {
   return composeState?.isOpen === true && composeState.mode === "new";
 }
 
-export function openThread(thread: EmailThread): void {
-  if (isWritingNewEmail()) window.dispatchEvent(new Event(CLOSE_COMPOSE_EVENT));
+/** Puts a thread on screen without counting it as read. */
+export function showThread(thread: EmailThread): void {
+  const { emails, addEmails } = useAppStore.getState();
+  // A search result can come straight from Gmail, so the app may not hold it yet
+  if (!emails.some((email) => email.id === thread.latestEmail.id)) addEmails(thread.emails);
   useAppStore.setState({
     selectedDraftId: null,
     selectedThreadId: thread.threadId,
     selectedEmailId: thread.latestEmail.id,
   });
+}
+
+export function openThread(thread: EmailThread): void {
+  if (isWritingNewEmail()) window.dispatchEvent(new Event(CLOSE_COMPOSE_EVENT));
+  showThread(thread);
   useAppStore.getState().markThreadAsRead(thread.threadId);
+}
+
+/** Opens a suggestion, which can be mail the app has yet to fetch. */
+export function openFound({ id, threadId }: { id: string; threadId: string }): void {
+  if (isWritingNewEmail()) window.dispatchEvent(new Event(CLOSE_COMPOSE_EVENT));
+  useAppStore.setState({ selectedDraftId: null, selectedThreadId: threadId, selectedEmailId: id });
+  useAppStore.getState().markThreadAsRead(threadId);
+}
+
+/** Leaves the search with nothing selected. The inbox then picks what to open. */
+export function leaveSearch(): void {
+  useAppStore.getState().clearActiveSearch();
+  useAppStore.setState({ selectedThreadId: null, selectedEmailId: null });
 }
 
 /** Moves on from `threadId` within `threads`, or closes it if it was the last. */
@@ -56,6 +79,20 @@ async function call<T>(
   return null;
 }
 
+export async function snoozeEmail(
+  email: DashboardEmail,
+  accountId: string,
+  until: number,
+): Promise<SnoozedEmail | null> {
+  const saved = await call<SnoozedEmail>(
+    "Couldn’t snooze that",
+    window.api.snooze.snooze(email.id, email.threadId, accountId, until),
+  );
+  if (!saved) return null;
+  trackEvent("email_snoozed");
+  return saved.data;
+}
+
 /**
  * Corrects whether someone is waiting on the user. Saved only once it can't be
  * undone, because saving also teaches Exo and a slip shouldn't.
@@ -63,7 +100,7 @@ async function call<T>(
 export function setNeedsYou(thread: EmailThread, needsReply: boolean): void {
   const email = thread.latestReceivedEmail;
   const before = email.analysis;
-  const { updateEmail, selectedThreadId } = useAppStore.getState();
+  const { updateEmail, selectedThreadId, activeSearchQuery } = useAppStore.getState();
   const { needsYou } = selectInbox(useAppStore.getState());
 
   const analysis: DashboardEmail["analysis"] = {
@@ -73,7 +110,8 @@ export function setNeedsYou(thread: EmailThread, needsReply: boolean): void {
     needsReply,
   };
   updateEmail(email.id, { analysis });
-  if (!needsReply && selectedThreadId === thread.threadId) {
+  // Still a result of the open search, so there it stays on screen
+  if (!needsReply && selectedThreadId === thread.threadId && activeSearchQuery === null) {
     openNextThread(needsYou, thread.threadId);
   }
 
@@ -138,7 +176,7 @@ async function updateTabConditions(
 
 /** Puts a thread in a tab, or back in the inbox. */
 export function moveThread(thread: EmailThread, target: InboxSplit | "inbox"): void {
-  const { splitAssignments, selectedThreadId } = useAppStore.getState();
+  const { splitAssignments, selectedThreadId, activeSearchQuery } = useAppStore.getState();
   const before = splitAssignments.get(thread.threadId) ?? null;
   const visibleBefore = selectInbox(useAppStore.getState()).visible;
 
@@ -146,7 +184,7 @@ export function moveThread(thread: EmailThread, target: InboxSplit | "inbox"): v
   const stillVisible = selectInbox(useAppStore.getState()).visible.some(
     (t) => t.threadId === thread.threadId,
   );
-  if (!stillVisible && selectedThreadId === thread.threadId) {
+  if (!stillVisible && selectedThreadId === thread.threadId && activeSearchQuery === null) {
     openNextThread(visibleBefore, thread.threadId);
   }
 
@@ -228,8 +266,10 @@ export function toggleGroup(group: MailGroup): void {
 /** Opens a tab with nothing selected. The inbox then picks what to open. */
 export function openTab(splitId: string): void {
   const state = useAppStore.getState();
+  const isSearching = state.activeSearchQuery !== null;
   const isOpen = !isPlainList(state.currentSplitId) && selectInbox(state).activeTabId === splitId;
-  if (isOpen) return;
+  if (isOpen && !isSearching) return;
+  if (isSearching) state.clearActiveSearch();
   state.setCurrentSplitId(splitId);
   state.clearSelectedThreads();
   useAppStore.setState({

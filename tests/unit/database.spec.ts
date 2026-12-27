@@ -3,6 +3,7 @@ import { createRequire } from "module";
 import type BetterSqlite3 from "better-sqlite3";
 import { SCHEMA, FTS5_SCHEMA, FTS5_TRIGGERS } from "../../src/main/db/schema";
 import {
+  SAVE_ANALYSIS_SQL,
   SAVE_EMAIL_SQL,
   writeAnalysisIfUnchanged,
   writeThreadArchiveKeepOverride,
@@ -243,12 +244,7 @@ function updateEmailLabelIds(db: DB, emailId: string, labelIds: string[]) {
 }
 
 function saveAnalysis(db: DB, emailId: string, needsReply: boolean, reason: string) {
-  db.prepare(
-    `
-    INSERT OR REPLACE INTO analyses (email_id, needs_reply, reason, analyzed_at)
-    VALUES (?, ?, ?, ?)
-  `,
-  ).run(emailId, needsReply ? 1 : 0, reason, Date.now());
+  db.prepare(SAVE_ANALYSIS_SQL).run(emailId, needsReply ? 1 : 0, reason, null, null, Date.now());
 }
 
 function saveDraft(
@@ -1331,6 +1327,18 @@ test.describe("Database CRUD operations", () => {
       const result = getEmail(db, "e1");
       expect(result.needsReply).toBe(0);
       expect(result.reason).toBe("updated");
+    });
+
+    test("sorting an email again keeps what its sender wants", () => {
+      saveEmail(db, makeEmail({ id: "e1", threadId: "t1" }), "acct1");
+      saveAnalysis(db, "e1", true, "first");
+      db.prepare("UPDATE analyses SET wants = 'Wants lunch', ask = 'Lunch?'").run();
+      saveAnalysis(db, "e1", false, "updated");
+      expect(db.prepare("SELECT reason, wants, ask FROM analyses").get()).toEqual({
+        reason: "updated",
+        wants: "Wants lunch",
+        ask: "Lunch?",
+      });
     });
 
     test("dropStalePersonAnalysesForReanalysis removes only ambiguous person analyses", () => {

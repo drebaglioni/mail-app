@@ -13,6 +13,7 @@ import {
   learnFromPriorityOverrideWithReason,
   learnFromPriorityOverrideInferred,
 } from "../services/analysis-edit-learner";
+import { prefetchService } from "../services/prefetch-service";
 import { stripQuotedContent } from "../services/strip-quoted-content";
 import { createLogger } from "../services/logger";
 
@@ -84,13 +85,7 @@ export function registerAnalysisIpc(): void {
 
         const dashboardEmail: DashboardEmail = {
           ...email,
-          analysis: {
-            needsReply: expectedAnalysis.needsReply,
-            reason: expectedAnalysis.reason,
-            senderType: expectedAnalysis.senderType,
-            automatedCategory: expectedAnalysis.automatedCategory,
-            analyzedAt: Date.now(),
-          },
+          analysis: { ...expectedAnalysis, analyzedAt: Date.now() },
         };
 
         return { success: true, data: dashboardEmail };
@@ -158,13 +153,7 @@ export function registerAnalysisIpc(): void {
           results.push({
             ...email,
             analysis: expectedAnalysis
-              ? {
-                  needsReply: expectedAnalysis.needsReply,
-                  reason: expectedAnalysis.reason,
-                  senderType: expectedAnalysis.senderType,
-                  automatedCategory: expectedAnalysis.automatedCategory,
-                  analyzedAt: Date.now(),
-                }
+              ? { ...expectedAnalysis, analyzedAt: Date.now() }
               : undefined,
           });
         }
@@ -284,6 +273,7 @@ export function registerAnalysisIpc(): void {
         // If a thread is re-classified as needs-reply, it is not archive-ready anymore.
         // Clear archived-ready state immediately and notify renderer for instant UI removal.
         if (newNeedsReply) {
+          prefetchService.queueAsks([emailId]);
           dismissArchiveReady(email.threadId, accountId);
           const win = BrowserWindow.getAllWindows()[0];
           if (win) {

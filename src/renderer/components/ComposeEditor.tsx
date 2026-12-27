@@ -100,7 +100,7 @@ const SnippetList = forwardRef<SnippetListRef, SnippetListProps>(({ items, comma
   if (items.length === 0) return null;
 
   return (
-    <div className="exo-elevated border exo-border-subtle rounded-lg shadow-lg dark:shadow-xl dark:shadow-black/50 max-h-60 overflow-y-auto z-50">
+    <div className="exo-suggestions exo-elevated border exo-border-subtle rounded-lg shadow-lg dark:shadow-xl dark:shadow-black/50 max-h-60 overflow-y-auto z-50">
       {items.map((item, index) => (
         <div
           key={item.id}

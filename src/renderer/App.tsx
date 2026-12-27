@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from "react";
+import { useEffect, useLayoutEffect, useState, useCallback, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   useAppStore,
@@ -14,7 +14,9 @@ import { EmailList } from "./components/EmailList";
 import { EmailDetail } from "./components/EmailDetail";
 import { Inbox } from "./inbox/Inbox";
 import { NoticeToast } from "./inbox/NoticeToast";
-import { openNextThread } from "./inbox/actions";
+import { SnoozeList } from "./inbox/SnoozeList";
+import { TopBar } from "./inbox/TopBar";
+import { openNextThread, showThread, snoozeEmail } from "./inbox/actions";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { SetupWizard } from "./components/SetupWizard";
 import { SearchBar } from "./components/SearchBar";
@@ -22,6 +24,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { AgentCommandPalette } from "./components/AgentCommandPalette";
 import { ShortcutHelp } from "./components/ShortcutHelp";
 import { KeyboardHints } from "./components/KeyboardHints";
+import { Banner } from "./components/Banner";
 import { OfflineBanner } from "./components/OfflineBanner";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { UndoSendToast } from "./components/UndoSendToast";
@@ -32,6 +35,7 @@ import { SnoozeMenu } from "./components/SnoozeMenu";
 import { FindBar } from "./components/FindBar";
 import { registerBundledExtensions } from "./extensions";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
+import { useSearchResults } from "./hooks/useSearchResults";
 import {
   bufferAddEmails,
   bufferRemoveEmails,
@@ -61,9 +65,8 @@ import type {
   Snippet,
 } from "../shared/types";
 import type { ScopedAgentEvent, AgentProviderConfig } from "../shared/agent-types";
-import { mergeAndThreadSearchResults } from "./utils/searchResults";
-import { searchGmail } from "./utils/gmail-search";
 import type { EmailThread } from "./store";
+import { selectSearchThreads } from "./utils/searchResults";
 
 function decodeHtmlEntities(text: string): string {
   const textarea = document.createElement("textarea");
@@ -233,29 +236,11 @@ function SearchResultThreadRow({
 }
 
 function SearchResultsView() {
-  const {
-    activeSearchQuery,
-    activeSearchResults,
-    remoteSearchResults,
-    remoteSearchStatus,
-    remoteSearchError: _remoteSearchError,
-    clearActiveSearch,
-    addEmails,
-    setSelectedEmailId,
-    setSelectedThreadId,
-    setSelectedDraftId,
-    setViewMode,
-    selectedThreadId,
-    setRemoteSearchResults,
-    setRemoteSearchError,
-    currentAccountId,
-    accounts,
-    isOnline,
-    remoteSearchNextPageToken,
-    remoteSearchLoadingMore,
-  } = useAppStore();
-
-  const currentUserEmail = accounts.find((a) => a.id === currentAccountId)?.email;
+  const { query, threads, status, isLoadingMore, hasMore, retry, loadMore } = useSearchResults();
+  const selectedThreadId = useAppStore((s) => s.selectedThreadId);
+  const clearActiveSearch = useAppStore((s) => s.clearActiveSearch);
+  const addEmails = useAppStore((s) => s.addEmails);
+  const setViewMode = useAppStore((s) => s.setViewMode);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
@@ -268,80 +253,6 @@ function SearchResultsView() {
     }
   }, [selectedThreadId]);
 
-  const handleThreadClick = useCallback(
-    (thread: EmailThread) => {
-      // Add all emails in the thread so the thread view works properly
-      addEmails(thread.emails);
-      setSelectedDraftId(null);
-      setSelectedEmailId(thread.latestEmail.id);
-      setSelectedThreadId(thread.threadId);
-      setViewMode("full");
-    },
-    [addEmails, setSelectedDraftId, setSelectedEmailId, setSelectedThreadId, setViewMode],
-  );
-
-  const retryRemoteSearch = useCallback(async () => {
-    const accountIds = currentAccountId ? [currentAccountId] : accounts.map((a) => a.id);
-    if (!activeSearchQuery || accountIds.length === 0 || !isOnline) return;
-    const query = activeSearchQuery;
-
-    // Reset to searching state
-    useAppStore.getState().setRemoteSearching();
-
-    const outcome = await searchGmail(query, accountIds, 500);
-    if (useAppStore.getState().activeSearchQuery !== query) return;
-    if (!outcome.ok) {
-      setRemoteSearchError(outcome.error);
-      return;
-    }
-    setRemoteSearchResults(outcome.emails);
-    useAppStore.getState().setRemoteSearchNextPageToken(outcome.nextPageToken);
-  }, [
-    activeSearchQuery,
-    currentAccountId,
-    accounts,
-    isOnline,
-    setRemoteSearchResults,
-    setRemoteSearchError,
-  ]);
-
-  // Load more results from Gmail when scrolled to bottom
-  const loadMoreResults = useCallback(() => {
-    const state = useAppStore.getState();
-    const {
-      activeSearchQuery: query,
-      remoteSearchNextPageToken: pageToken,
-      remoteSearchLoadingMore: loading,
-      currentAccountId: accountId,
-    } = state;
-    if (!query || !pageToken || loading || !accountId) return;
-    useAppStore.getState().setRemoteSearchLoadingMore(true);
-
-    window.api.emails
-      .searchRemote(query, accountId, 500, pageToken)
-      .then(
-        (response: {
-          success: boolean;
-          data?: { emails: DashboardEmail[]; nextPageToken?: string };
-          error?: string;
-        }) => {
-          if (useAppStore.getState().activeSearchQuery !== query) return;
-          if (response.success && response.data) {
-            useAppStore.getState().appendRemoteSearchResults(response.data.emails);
-            useAppStore
-              .getState()
-              .setRemoteSearchNextPageToken(response.data.nextPageToken ?? null);
-          }
-        },
-      )
-      .catch(() => {
-        // Silently fail load-more — user can scroll down again to retry
-      })
-      .finally(() => {
-        useAppStore.getState().setRemoteSearchLoadingMore(false);
-      });
-  }, []);
-
   // IntersectionObserver to detect scroll-to-bottom for infinite scroll.
   // Uses the scroll container as root so clipped elements are detected correctly.
   useEffect(() => {
@@ -352,22 +263,14 @@ function SearchResultsView() {
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) {
-          loadMoreResults();
+          void loadMore();
         }
       },
       { root, rootMargin: "400px" },
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [loadMoreResults, remoteSearchNextPageToken, remoteSearchLoadingMore]);
-
-  // Merge local and remote results, deduplicate, and group into threads
-  const searchThreads = useMemo(
-    () => mergeAndThreadSearchResults(activeSearchResults, remoteSearchResults, currentUserEmail),
-    [activeSearchResults, remoteSearchResults, currentUserEmail],
-  );
-
-  const hasMoreResults = !!remoteSearchNextPageToken && remoteSearchStatus === "complete";
+  }, [loadMore, hasMore, isLoadingMore]);
 
   return (
     <div className="flex-1 min-w-0 flex flex-col exo-surface">
@@ -392,11 +295,11 @@ function SearchResultsView() {
             data-testid="search-results-header"
             className="text-base font-medium exo-text-primary"
           >
-            Search results for &quot;{activeSearchQuery}&quot;
+            Search results for &quot;{query}&quot;
           </span>
           <span className="text-xs exo-text-secondary exo-micro-label flex items-center gap-1.5">
-            {searchThreads.length} result{searchThreads.length !== 1 ? "s" : ""}
-            {(remoteSearchStatus === "searching" || remoteSearchLoadingMore) && (
+            {threads.length} result{threads.length !== 1 ? "s" : ""}
+            {(status === "searching" || isLoadingMore) && (
               <svg
                 className="w-3 h-3 text-[var(--exo-accent)] animate-spin"
                 fill="none"
@@ -424,7 +327,7 @@ function SearchResultsView() {
       {/* Search results list */}
       <div ref={scrollContainerRef} className="flex-1 overflow-y-auto">
         {/* Searching spinner (no results yet) */}
-        {remoteSearchStatus === "searching" && searchThreads.length === 0 && (
+        {status === "searching" && threads.length === 0 && (
           <div className="flex items-center justify-center h-64 exo-text-secondary">
             <div className="flex items-center gap-2">
               <svg
@@ -452,21 +355,26 @@ function SearchResultsView() {
         )}
 
         {/* Threaded results sorted by date */}
-        {searchThreads.length > 0 && (
+        {threads.length > 0 && (
           <div>
-            {searchThreads.map((thread) => (
+            {threads.map((thread) => (
               <SearchResultThreadRow
                 key={thread.threadId}
                 thread={thread}
                 isSelected={thread.threadId === selectedThreadId}
-                onClick={() => handleThreadClick(thread)}
+                onClick={() => {
+                  // Add all emails in the thread so the thread view works properly
+                  addEmails(thread.emails);
+                  showThread(thread);
+                  setViewMode("full");
+                }}
               />
             ))}
           </div>
         )}
 
         {/* Still searching indicator (shown below results) */}
-        {remoteSearchStatus === "searching" && searchThreads.length > 0 && (
+        {status === "searching" && threads.length > 0 && (
           <div className="px-4 py-4 text-xs exo-text-secondary flex items-center justify-center gap-2 border-t exo-border-subtle">
             <svg
               className="w-3.5 h-3.5 text-[var(--exo-accent)] animate-spin flex-shrink-0"
@@ -491,11 +399,11 @@ function SearchResultsView() {
           </div>
         )}
 
-        {remoteSearchStatus === "error" && (
+        {status === "error" && (
           <div className="px-4 py-3 flex items-center gap-2 text-xs border-t exo-border-subtle">
             <span className="text-red-600 dark:text-red-400">Gmail search failed</span>
             <button
-              onClick={retryRemoteSearch}
+              onClick={() => void retry()}
               className="text-[var(--exo-accent)] hover:underline font-medium"
             >
               Retry
@@ -504,7 +412,7 @@ function SearchResultsView() {
         )}
 
         {/* Loading more from Gmail indicator */}
-        {remoteSearchLoadingMore && (
+        {isLoadingMore && (
           <div className="px-4 py-4 text-xs exo-text-secondary flex items-center justify-center gap-2 border-t exo-border-subtle">
             <svg
               className="w-3.5 h-3.5 text-[var(--exo-accent)] animate-spin flex-shrink-0"
@@ -532,10 +440,10 @@ function SearchResultsView() {
         {/* Infinite scroll sentinel + visible "more results" footer.
             The sentinel triggers auto-load via IntersectionObserver.
             The button provides a manual fallback. */}
-        {hasMoreResults && !remoteSearchLoadingMore && (
+        {hasMore && !isLoadingMore && (
           <div ref={sentinelRef} className="border-t exo-border-subtle">
             <button
-              onClick={loadMoreResults}
+              onClick={() => void loadMore()}
               className="w-full px-4 py-4 text-xs text-[var(--exo-accent)] flex items-center justify-center gap-2 hover:bg-[var(--exo-bg-surface-hover)] transition-colors"
             >
               <svg
@@ -557,9 +465,9 @@ function SearchResultsView() {
         )}
 
         {/* No results at all */}
-        {searchThreads.length === 0 && remoteSearchStatus === "complete" && (
+        {threads.length === 0 && status === "complete" && (
           <div className="flex items-center justify-center h-64 exo-text-secondary text-sm">
-            No results found for &quot;{activeSearchQuery}&quot;
+            No results found for &quot;{query}&quot;
           </div>
         )}
       </div>
@@ -585,15 +493,9 @@ function GlobalErrorToast() {
 
   if (!error) return null;
   return (
-    <div className="bg-red-600 text-white rounded-lg shadow-lg flex items-center justify-between px-4 py-3 min-w-[280px] max-w-md">
-      <span className="text-sm">{error}</span>
-      <button
-        onClick={() => setError(null)}
-        className="ml-4 text-sm font-medium text-red-100 hover:text-white flex-shrink-0"
-        aria-label="Dismiss"
-      >
-        ×
-      </button>
+    <div className="exo-toast" role="alert">
+      <span>{error}</span>
+      <button onClick={() => setError(null)}>Dismiss</button>
     </div>
   );
 }
@@ -1752,6 +1654,9 @@ export default function App() {
 
   return (
     <div className="h-screen flex flex-col exo-app-bg relative">
+      {/* First on the page, which FindBar relies on to leave itself out of the count */}
+      {isFindBarOpen && inboxDesign === "new" && <FindBar />}
+
       {/* Settings panel — rendered on top of inbox instead of replacing it,
           so the inbox stays mounted and avoids an IPC refetch on close. */}
       {showSettings && (
@@ -1760,57 +1665,171 @@ export default function App() {
         </div>
       )}
 
-      {/* Offline Banner */}
-      <OfflineBanner />
+      {/* The new look has this in its top bar */}
+      {inboxDesign === "classic" && <OfflineBanner />}
 
       {/* Titlebar */}
-      <div className="titlebar-drag h-16 exo-elevated flex items-center justify-between px-5">
-        <div className="flex items-center space-x-6">
-          <div className="w-20" /> {/* Space for traffic lights */}
-          <h1 className="text-2xl exo-brand-mark">Exo</h1>
-          {/* Account Selector */}
-          {accounts.length > 0 && (
-            <div className="titlebar-no-drag relative">
-              <button
-                onClick={() => setAccountMenuOpen(!accountMenuOpen)}
-                className="flex items-center space-x-2 px-4 py-2.5 text-sm exo-surface-soft hover:bg-[var(--exo-bg-surface-hover)] border exo-border-subtle exo-control-surface rounded-md transition-colors"
-              >
-                <span className="text-[var(--exo-text-secondary)] truncate max-w-[200px]">
-                  {isUnifiedView ? "All Inboxes" : currentAccount?.email || "Select account"}
-                </span>
-                {/* Sync status indicator */}
-                {isSyncing && (
+      {inboxDesign === "new" && (
+        <TopBar
+          isChecking={isFetching || isSyncing}
+          hasCheckFailed={currentSyncStatus === "error" && !isCurrentAccountExpired}
+          onCheckMail={() => void handleRefresh()}
+          onSwitchAccount={handleAccountSwitch}
+          onShowShortcuts={() => setShowShortcuts(true)}
+        />
+      )}
+      {inboxDesign === "classic" && (
+        <div className="titlebar-drag h-16 exo-elevated flex items-center justify-between px-5">
+          <div className="flex items-center space-x-6">
+            <div className="w-20" /> {/* Space for traffic lights */}
+            <h1 className="text-2xl exo-brand-mark">Exo</h1>
+            {/* Account Selector */}
+            {accounts.length > 0 && (
+              <div className="titlebar-no-drag relative">
+                <button
+                  onClick={() => setAccountMenuOpen(!accountMenuOpen)}
+                  className="flex items-center space-x-2 px-4 py-2.5 text-sm exo-surface-soft hover:bg-[var(--exo-bg-surface-hover)] border exo-border-subtle exo-control-surface rounded-md transition-colors"
+                >
+                  <span className="text-[var(--exo-text-secondary)] truncate max-w-[200px]">
+                    {isUnifiedView ? "All Inboxes" : currentAccount?.email || "Select account"}
+                  </span>
+                  {/* Sync status indicator */}
+                  {isSyncing && (
+                    <svg
+                      className="w-4 h-4 text-[var(--exo-accent)] animate-spin"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                    >
+                      <circle
+                        className="opacity-25"
+                        cx="12"
+                        cy="12"
+                        r="10"
+                        stroke="currentColor"
+                        strokeWidth="4"
+                      />
+                      <path
+                        className="opacity-75"
+                        fill="currentColor"
+                        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                      />
+                    </svg>
+                  )}
+                  {!isSyncing && !isCurrentAccountExpired && currentSyncStatus === "idle" && (
+                    <span className="w-2 h-2 rounded-full bg-green-500" title="Connected" />
+                  )}
+                  {isCurrentAccountExpired && (
+                    <span className="w-2 h-2 rounded-full bg-amber-500" title="Session expired" />
+                  )}
+                  {!isCurrentAccountExpired && currentSyncStatus === "error" && (
+                    <span className="w-2 h-2 rounded-full bg-red-500" title="Sync error" />
+                  )}
                   <svg
-                    className="w-4 h-4 text-[var(--exo-accent)] animate-spin"
+                    className="w-4 h-4 text-[var(--exo-text-muted)]"
                     fill="none"
+                    stroke="currentColor"
                     viewBox="0 0 24 24"
                   >
-                    <circle
-                      className="opacity-25"
-                      cx="12"
-                      cy="12"
-                      r="10"
-                      stroke="currentColor"
-                      strokeWidth="4"
-                    />
                     <path
-                      className="opacity-75"
-                      fill="currentColor"
-                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M19 9l-7 7-7-7"
                     />
                   </svg>
+                </button>
+
+                {/* Account dropdown menu */}
+                {accountMenuOpen && (
+                  <div className="absolute top-full left-0 mt-2 w-72 exo-elevated border exo-border-subtle rounded-xl shadow-2xl dark:shadow-black/40 z-50">
+                    <div className="py-2">
+                      {accounts.length > 1 && (
+                        <>
+                          <button
+                            onClick={() => handleAccountSwitch(null)}
+                            className={`w-full px-4 py-2.5 text-left text-sm text-[var(--exo-text-secondary)] hover:bg-[var(--exo-bg-surface-hover)] flex items-center justify-between ${
+                              isUnifiedView ? "bg-[var(--exo-accent-soft)]" : ""
+                            }`}
+                          >
+                            <div className="flex items-center space-x-2">
+                              {/* Stacked-dots glyph to visually differentiate from per-account rows */}
+                              <span className="relative inline-block w-2 h-2 flex-shrink-0">
+                                <span className="absolute top-0 left-0 w-1.5 h-1.5 rounded-full bg-blue-500" />
+                                <span className="absolute bottom-0 right-0 w-1.5 h-1.5 rounded-full bg-purple-500" />
+                              </span>
+                              <span className="truncate">All Inboxes</span>
+                            </div>
+                            <span className="text-xs exo-text-muted">{accounts.length}</span>
+                          </button>
+                          <div className="border-t exo-border-subtle my-1" />
+                        </>
+                      )}
+                      {accounts.map((account) => (
+                        <button
+                          key={account.id}
+                          onClick={() => handleAccountSwitch(account.id)}
+                          className={`w-full px-4 py-2.5 text-left text-sm text-[var(--exo-text-secondary)] hover:bg-[var(--exo-bg-surface-hover)] flex items-center justify-between ${
+                            account.id === currentAccountId ? "bg-[var(--exo-accent-soft)]" : ""
+                          }`}
+                        >
+                          <div className="flex items-center space-x-2">
+                            <span
+                              className={`w-2 h-2 rounded-full ${
+                                expiredAccountIds.has(account.id)
+                                  ? "bg-amber-500"
+                                  : account.isConnected
+                                    ? "bg-green-500"
+                                    : "bg-[var(--exo-text-muted)]"
+                              }`}
+                            />
+                            <span className="truncate">{account.email}</span>
+                          </div>
+                          {account.isPrimary && (
+                            <span className="text-xs exo-text-muted exo-micro-label">Primary</span>
+                          )}
+                        </button>
+                      ))}
+                      <div className="border-t exo-border-subtle mt-1 pt-1">
+                        <button
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            setShowSettings(true);
+                          }}
+                          className="w-full px-4 py-2.5 text-left text-sm text-[var(--exo-accent)] hover:bg-[var(--exo-bg-surface-hover)]"
+                        >
+                          + Add account...
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 )}
-                {!isSyncing && !isCurrentAccountExpired && currentSyncStatus === "idle" && (
-                  <span className="w-2 h-2 rounded-full bg-green-500" title="Connected" />
-                )}
-                {isCurrentAccountExpired && (
-                  <span className="w-2 h-2 rounded-full bg-amber-500" title="Session expired" />
-                )}
-                {!isCurrentAccountExpired && currentSyncStatus === "error" && (
-                  <span className="w-2 h-2 rounded-full bg-red-500" title="Sync error" />
-                )}
+              </div>
+            )}
+            {/* Update indicator — inline next to account picker */}
+            <UpdateBanner />
+          </div>
+          <div className="titlebar-no-drag flex items-center space-x-3">
+            {/* Search button */}
+            <button
+              onClick={openSearch}
+              className="p-3 text-[var(--exo-text-secondary)] hover:text-[var(--exo-text-primary)] hover:bg-[var(--exo-bg-surface-hover)] rounded-md transition-colors flex items-center gap-1"
+              title="Search (/)"
+              aria-label="Search"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+                />
+              </svg>
+            </button>
+            {/* Outbox badge (show when there are pending messages and online) */}
+            {isOnline && outboxStats.pending > 0 && (
+              <div className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-100 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300 rounded-lg text-sm">
                 <svg
-                  className="w-4 h-4 text-[var(--exo-text-muted)]"
+                  className="w-4 h-4 animate-pulse"
                   fill="none"
                   stroke="currentColor"
                   viewBox="0 0 24 24"
@@ -1819,102 +1838,157 @@ export default function App() {
                     strokeLinecap="round"
                     strokeLinejoin="round"
                     strokeWidth={2}
-                    d="M19 9l-7 7-7-7"
+                    d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"
                   />
                 </svg>
-              </button>
+                <span>{outboxStats.pending} sending</span>
+              </div>
+            )}
+            {/* Outbox badge for failed messages */}
+            {outboxStats.failed > 0 && (
+              <div className="flex items-center gap-1.5 px-3 py-1.5 bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-300 rounded-lg text-sm">
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
+                  />
+                </svg>
+                <span>{outboxStats.failed} failed</span>
+              </div>
+            )}
+            {/* Scheduled send badge (clickable) */}
+            {scheduledMessageStats.scheduled > 0 && (
+              <div className="relative" ref={scheduledPanelRef}>
+                <button
+                  onClick={() => setScheduledPanelOpen(!scheduledPanelOpen)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-[var(--exo-accent-soft)] text-[var(--exo-accent)] border border-[var(--exo-border-strong)] rounded-lg text-sm hover:bg-[var(--exo-bg-surface-hover)] transition-colors"
+                  title="View scheduled messages"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
+                    />
+                  </svg>
+                  <span>{scheduledMessageStats.scheduled} scheduled</span>
+                  <svg
+                    className={`w-3 h-3 transition-transform ${scheduledPanelOpen ? "rotate-180" : ""}`}
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M19 9l-7 7-7-7"
+                    />
+                  </svg>
+                </button>
 
-              {/* Account dropdown menu */}
-              {accountMenuOpen && (
-                <div className="absolute top-full left-0 mt-2 w-72 exo-elevated border exo-border-subtle rounded-xl shadow-2xl dark:shadow-black/40 z-50">
-                  <div className="py-2">
-                    {accounts.length > 1 && (
-                      <>
-                        <button
-                          onClick={() => handleAccountSwitch(null)}
-                          className={`w-full px-4 py-2.5 text-left text-sm text-[var(--exo-text-secondary)] hover:bg-[var(--exo-bg-surface-hover)] flex items-center justify-between ${
-                            isUnifiedView ? "bg-[var(--exo-accent-soft)]" : ""
-                          }`}
-                        >
-                          <div className="flex items-center space-x-2">
-                            {/* Stacked-dots glyph to visually differentiate from per-account rows */}
-                            <span className="relative inline-block w-2 h-2 flex-shrink-0">
-                              <span className="absolute top-0 left-0 w-1.5 h-1.5 rounded-full bg-blue-500" />
-                              <span className="absolute bottom-0 right-0 w-1.5 h-1.5 rounded-full bg-purple-500" />
-                            </span>
-                            <span className="truncate">All Inboxes</span>
-                          </div>
-                          <span className="text-xs exo-text-muted">{accounts.length}</span>
-                        </button>
-                        <div className="border-t exo-border-subtle my-1" />
-                      </>
-                    )}
-                    {accounts.map((account) => (
-                      <button
-                        key={account.id}
-                        onClick={() => handleAccountSwitch(account.id)}
-                        className={`w-full px-4 py-2.5 text-left text-sm text-[var(--exo-text-secondary)] hover:bg-[var(--exo-bg-surface-hover)] flex items-center justify-between ${
-                          account.id === currentAccountId ? "bg-[var(--exo-accent-soft)]" : ""
-                        }`}
-                      >
-                        <div className="flex items-center space-x-2">
-                          <span
-                            className={`w-2 h-2 rounded-full ${
-                              expiredAccountIds.has(account.id)
-                                ? "bg-amber-500"
-                                : account.isConnected
-                                  ? "bg-green-500"
-                                  : "bg-[var(--exo-text-muted)]"
-                            }`}
-                          />
-                          <span className="truncate">{account.email}</span>
-                        </div>
-                        {account.isPrimary && (
-                          <span className="text-xs exo-text-muted exo-micro-label">Primary</span>
-                        )}
-                      </button>
-                    ))}
-                    <div className="border-t exo-border-subtle mt-1 pt-1">
-                      <button
-                        onClick={() => {
-                          setAccountMenuOpen(false);
-                          setShowSettings(true);
-                        }}
-                        className="w-full px-4 py-2.5 text-left text-sm text-[var(--exo-accent)] hover:bg-[var(--exo-bg-surface-hover)]"
-                      >
-                        + Add account...
-                      </button>
+                {/* Scheduled messages dropdown */}
+                {scheduledPanelOpen && (
+                  <div className="absolute top-full right-0 mt-2 w-96 exo-elevated border exo-border-subtle rounded-xl shadow-2xl dark:shadow-black/40 z-50">
+                    <div className="px-5 py-3 border-b exo-border-subtle">
+                      <h3 className="text-sm font-medium exo-text-primary">Scheduled Messages</h3>
                     </div>
+                    {scheduledMessages.length === 0 ? (
+                      <div className="px-4 py-6 text-center text-sm exo-text-secondary">
+                        No scheduled messages
+                      </div>
+                    ) : (
+                      <div className="max-h-80 overflow-y-auto divide-y divide-[var(--exo-border-subtle)]">
+                        {scheduledMessages.map((msg) => (
+                          <div
+                            key={msg.id}
+                            className="px-5 py-3.5 hover:bg-[var(--exo-bg-surface-hover)]"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex-1 min-w-0">
+                                <div className="text-sm font-medium exo-text-primary truncate">
+                                  {msg.subject || "(no subject)"}
+                                </div>
+                                <div className="text-xs exo-text-secondary truncate mt-0.5">
+                                  To: {msg.to.join(", ")}
+                                </div>
+                                <div className="text-xs exo-text-muted exo-micro-label mt-0.5">
+                                  {new Date(msg.scheduledAt).toLocaleString([], {
+                                    month: "short",
+                                    day: "numeric",
+                                    hour: "numeric",
+                                    minute: "2-digit",
+                                  })}
+                                </div>
+                              </div>
+                              <button
+                                onClick={() => handleCancelScheduled(msg.id)}
+                                className="flex-shrink-0 px-2 py-1 text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-md transition-colors"
+                                title="Cancel and save as draft"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                </div>
-              )}
-            </div>
-          )}
-          {/* Update indicator — inline next to account picker */}
-          <UpdateBanner />
-        </div>
-        <div className="titlebar-no-drag flex items-center space-x-3">
-          {/* Search button */}
-          <button
-            onClick={openSearch}
-            className="p-3 text-[var(--exo-text-secondary)] hover:text-[var(--exo-text-primary)] hover:bg-[var(--exo-bg-surface-hover)] rounded-md transition-colors flex items-center gap-1"
-            title="Search (/)"
-            aria-label="Search"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-              />
-            </svg>
-          </button>
-          {/* Outbox badge (show when there are pending messages and online) */}
-          {isOnline && outboxStats.pending > 0 && (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-100 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300 rounded-lg text-sm">
+                )}
+              </div>
+            )}
+            {/* Compose button */}
+            <button
+              onClick={() => {
+                openCompose("new");
+                setViewMode("full");
+              }}
+              className="exo-primary-action px-5 py-2.5 bg-[var(--exo-accent)] hover:bg-[var(--exo-accent-strong)] text-[#180800] text-sm font-bold rounded-md transition-colors flex items-center gap-2"
+              title="Compose (C)"
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M12 4v16m8-8H4"
+                />
+              </svg>
+              Compose
+            </button>
+            <button
+              onClick={() => setShowSettings(true)}
+              className="p-3 text-[var(--exo-text-secondary)] hover:text-[var(--exo-text-primary)] hover:bg-[var(--exo-bg-surface-hover)] rounded-md transition-colors focus:outline-none"
+              title="Settings"
+              aria-label="Settings"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
+                />
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+                />
+              </svg>
+            </button>
+            <button
+              onClick={handleRefresh}
+              disabled={isFetching || isSyncing}
+              className="p-3 text-[var(--exo-text-secondary)] hover:text-[var(--exo-text-primary)] hover:bg-[var(--exo-bg-surface-hover)] rounded-md transition-colors disabled:opacity-50"
+              title="Refresh"
+              aria-label="Refresh"
+            >
               <svg
-                className="w-4 h-4 animate-pulse"
+                className={`w-5 h-5 ${isFetching || isSyncing ? "animate-spin" : ""}`}
                 fill="none"
                 stroke="currentColor"
                 viewBox="0 0 24 24"
@@ -1923,357 +1997,93 @@ export default function App() {
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   strokeWidth={2}
-                  d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"
+                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
                 />
               </svg>
-              <span>{outboxStats.pending} sending</span>
-            </div>
-          )}
-          {/* Outbox badge for failed messages */}
-          {outboxStats.failed > 0 && (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-300 rounded-lg text-sm">
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-                />
-              </svg>
-              <span>{outboxStats.failed} failed</span>
-            </div>
-          )}
-          {/* Scheduled send badge (clickable) */}
-          {scheduledMessageStats.scheduled > 0 && (
-            <div className="relative" ref={scheduledPanelRef}>
-              <button
-                onClick={() => setScheduledPanelOpen(!scheduledPanelOpen)}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-[var(--exo-accent-soft)] text-[var(--exo-accent)] border border-[var(--exo-border-strong)] rounded-lg text-sm hover:bg-[var(--exo-bg-surface-hover)] transition-colors"
-                title="View scheduled messages"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-                  />
-                </svg>
-                <span>{scheduledMessageStats.scheduled} scheduled</span>
-                <svg
-                  className={`w-3 h-3 transition-transform ${scheduledPanelOpen ? "rotate-180" : ""}`}
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M19 9l-7 7-7-7"
-                  />
-                </svg>
-              </button>
-
-              {/* Scheduled messages dropdown */}
-              {scheduledPanelOpen && (
-                <div className="absolute top-full right-0 mt-2 w-96 exo-elevated border exo-border-subtle rounded-xl shadow-2xl dark:shadow-black/40 z-50">
-                  <div className="px-5 py-3 border-b exo-border-subtle">
-                    <h3 className="text-sm font-medium exo-text-primary">Scheduled Messages</h3>
-                  </div>
-                  {scheduledMessages.length === 0 ? (
-                    <div className="px-4 py-6 text-center text-sm exo-text-secondary">
-                      No scheduled messages
-                    </div>
-                  ) : (
-                    <div className="max-h-80 overflow-y-auto divide-y divide-[var(--exo-border-subtle)]">
-                      {scheduledMessages.map((msg) => (
-                        <div
-                          key={msg.id}
-                          className="px-5 py-3.5 hover:bg-[var(--exo-bg-surface-hover)]"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex-1 min-w-0">
-                              <div className="text-sm font-medium exo-text-primary truncate">
-                                {msg.subject || "(no subject)"}
-                              </div>
-                              <div className="text-xs exo-text-secondary truncate mt-0.5">
-                                To: {msg.to.join(", ")}
-                              </div>
-                              <div className="text-xs exo-text-muted exo-micro-label mt-0.5">
-                                {new Date(msg.scheduledAt).toLocaleString([], {
-                                  month: "short",
-                                  day: "numeric",
-                                  hour: "numeric",
-                                  minute: "2-digit",
-                                })}
-                              </div>
-                            </div>
-                            <button
-                              onClick={() => handleCancelScheduled(msg.id)}
-                              className="flex-shrink-0 px-2 py-1 text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-md transition-colors"
-                              title="Cancel and save as draft"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-          {/* Compose button */}
-          <button
-            onClick={() => {
-              openCompose("new");
-              setViewMode("full");
-            }}
-            className="exo-primary-action px-5 py-2.5 bg-[var(--exo-accent)] hover:bg-[var(--exo-accent-strong)] text-[#180800] text-sm font-bold rounded-md transition-colors flex items-center gap-2"
-            title="Compose (C)"
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M12 4v16m8-8H4"
-              />
-            </svg>
-            Compose
-          </button>
-          <button
-            onClick={() => setShowSettings(true)}
-            className="p-3 text-[var(--exo-text-secondary)] hover:text-[var(--exo-text-primary)] hover:bg-[var(--exo-bg-surface-hover)] rounded-md transition-colors focus:outline-none"
-            title="Settings"
-            aria-label="Settings"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
-              />
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-              />
-            </svg>
-          </button>
-          <button
-            onClick={handleRefresh}
-            disabled={isFetching || isSyncing}
-            className="p-3 text-[var(--exo-text-secondary)] hover:text-[var(--exo-text-primary)] hover:bg-[var(--exo-bg-surface-hover)] rounded-md transition-colors disabled:opacity-50"
-            title="Refresh"
-            aria-label="Refresh"
-          >
-            <svg
-              className={`w-5 h-5 ${isFetching || isSyncing ? "animate-spin" : ""}`}
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-              />
-            </svg>
-          </button>
-        </div>
-      </div>
-
-      {/* Auth banners */}
-      {expiredAccounts.map((account) => (
-        <div
-          key={`auth-${account.id}`}
-          className="flex items-center justify-between px-4 py-2 bg-amber-50 dark:bg-amber-900/30 border-b border-amber-200 dark:border-amber-800 text-sm"
-        >
-          <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
-            <svg
-              className="w-4 h-4 flex-shrink-0"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z"
-              />
-            </svg>
-            <span>
-              <strong>{account.email}</strong> session expired
-            </span>
-          </div>
-          {reauthingAccountId === account.id ? (
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-amber-600 dark:text-amber-400">
-                Waiting for browser…
-              </span>
-              <button
-                onClick={handleCancelReauth}
-                className="px-3 py-1 text-sm font-medium text-red-800 dark:text-red-200 bg-red-200 dark:bg-red-800 hover:bg-red-300 dark:hover:bg-red-700 rounded transition-colors"
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <button
-              onClick={() => handleReauth(account.id)}
-              disabled={reauthingAccountId !== null}
-              className="px-3 py-1 text-sm font-medium text-amber-800 dark:text-amber-200 bg-amber-200 dark:bg-amber-800 hover:bg-amber-300 dark:hover:bg-amber-700 rounded transition-colors disabled:opacity-50"
-            >
-              Re-authenticate
             </button>
-          )}
-        </div>
-      ))}
-      {aiProblem && (
-        <div
-          role="status"
-          className="flex items-center justify-between px-4 py-2 bg-amber-50 dark:bg-amber-900/30 border-b border-amber-200 dark:border-amber-800 text-sm"
-        >
-          <span className="text-amber-800 dark:text-amber-300">
-            <strong>AI features are off.</strong> {aiProblem}
-          </span>
-          <button
-            onClick={() => setShowSettings(true, "agents")}
-            className="px-3 py-1 text-sm font-medium text-amber-800 dark:text-amber-200 bg-amber-200 dark:bg-amber-800 hover:bg-amber-300 dark:hover:bg-amber-700 rounded transition-colors"
-          >
-            Open AI settings
-          </button>
+          </div>
         </div>
       )}
-      {[...extensionAuthRequired.entries()].map(([extId, { displayName, message }]) => (
-        <div
-          key={`ext-auth-${extId}`}
-          className="flex items-center justify-between px-4 py-2 bg-amber-50 dark:bg-amber-900/30 border-b border-amber-200 dark:border-amber-800 text-sm"
-        >
-          <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
-            <svg
-              className="w-4 h-4 flex-shrink-0"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z"
-              />
-            </svg>
-            <span>
-              <strong>{displayName}</strong> needs authentication{message ? `: ${message}` : ""}
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={async () => {
-                try {
-                  await window.api.extensions.authenticate(extId);
-                  removeExtensionAuthRequired(extId);
-                } catch (err) {
-                  console.error(`[Auth] Extension auth failed for ${extId}:`, err);
+
+      {/* Things that have stopped working */}
+      {expiredAccounts.map((account) => (
+        <Banner
+          key={`auth-${account.id}`}
+          action={
+            reauthingAccountId === account.id
+              ? { label: "Cancel", run: handleCancelReauth }
+              : {
+                  label: "Sign in again",
+                  run: () => handleReauth(account.id),
+                  isDisabled: reauthingAccountId !== null,
                 }
-              }}
-              className="px-3 py-1 text-sm font-medium text-amber-800 dark:text-amber-200 bg-amber-200 dark:bg-amber-800 hover:bg-amber-300 dark:hover:bg-amber-700 rounded transition-colors"
-            >
-              Authenticate
-            </button>
-            <button
-              onClick={() => removeExtensionAuthRequired(extId)}
-              className="p-1 text-amber-600 dark:text-amber-400 hover:text-amber-800 dark:hover:text-amber-200 transition-colors"
-              title="Dismiss"
-              aria-label={`Dismiss ${displayName} authentication notice`}
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M6 18L18 6M6 6l12 12"
-                />
-              </svg>
-            </button>
-          </div>
-        </div>
+          }
+        >
+          <strong>{account.email}</strong> is signed out.{" "}
+          {reauthingAccountId === account.id
+            ? "Finish signing in from your browser."
+            : "New mail won’t come in until you sign in."}
+        </Banner>
+      ))}
+      {aiProblem && (
+        <Banner action={{ label: "Open AI settings", run: () => setShowSettings(true, "agents") }}>
+          <strong>AI features are off.</strong> {aiProblem}
+        </Banner>
+      )}
+      {[...extensionAuthRequired.entries()].map(([extId, { displayName, message }]) => (
+        <Banner
+          key={`ext-auth-${extId}`}
+          action={{
+            label: "Sign in",
+            run: async () => {
+              try {
+                await window.api.extensions.authenticate(extId);
+                removeExtensionAuthRequired(extId);
+              } catch (err) {
+                console.error(`[Auth] Extension auth failed for ${extId}:`, err);
+              }
+            },
+          }}
+          onDismiss={() => removeExtensionAuthRequired(extId)}
+        >
+          <strong>{displayName}</strong> needs you to sign in. {message}
+        </Banner>
       ))}
       {[...agentAuthRequired.entries()].map(([providerId, { displayName, message }]) => (
-        <div
+        <Banner
           key={`agent-auth-${providerId}`}
-          className="flex items-center justify-between px-4 py-2 bg-amber-50 dark:bg-amber-900/30 border-b border-amber-200 dark:border-amber-800 text-sm"
-        >
-          <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
-            <svg
-              className="w-4 h-4 flex-shrink-0"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z"
-              />
-            </svg>
-            <span>
-              <strong>{displayName}</strong> needs authentication{message ? `: ${message}` : ""}
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={async () => {
-                try {
-                  const result = (await window.api.agent.authenticate(providerId)) as
-                    | { success: boolean; data?: { success: boolean } }
-                    | undefined;
-                  if (result?.success && result?.data?.success) {
-                    removeAgentAuthRequired(providerId);
-                  }
-                } catch (err) {
-                  console.error(`[Auth] Agent auth failed for ${providerId}:`, err);
+          action={{
+            label: "Sign in",
+            run: async () => {
+              try {
+                const result = (await window.api.agent.authenticate(providerId)) as
+                  | { success: boolean; data?: { success: boolean } }
+                  | undefined;
+                if (result?.success && result?.data?.success) {
+                  removeAgentAuthRequired(providerId);
                 }
-              }}
-              className="px-3 py-1 text-sm font-medium text-amber-800 dark:text-amber-200 bg-amber-200 dark:bg-amber-800 hover:bg-amber-300 dark:hover:bg-amber-700 rounded transition-colors"
-            >
-              Authenticate
-            </button>
-            <button
-              onClick={() => removeAgentAuthRequired(providerId)}
-              className="p-1 text-amber-600 dark:text-amber-400 hover:text-amber-800 dark:hover:text-amber-200 transition-colors"
-              title="Dismiss"
-              aria-label={`Dismiss ${displayName} authentication notice`}
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M6 18L18 6M6 6l12 12"
-                />
-              </svg>
-            </button>
-          </div>
-        </div>
+              } catch (err) {
+                console.error(`[Auth] Agent auth failed for ${providerId}:`, err);
+              }
+            },
+          }}
+          onDismiss={() => removeAgentAuthRequired(providerId)}
+        >
+          <strong>{displayName}</strong> needs you to sign in. {message}
+        </Banner>
       ))}
 
       {/* Find bar (page-wide, works in any view mode) */}
-      {isFindBarOpen && <FindBar />}
+      {isFindBarOpen && inboxDesign === "classic" && <FindBar />}
 
       {/* Main content */}
       <div className="flex-1 flex overflow-hidden">
+        {inboxDesign === "new" && <Inbox />}
+
         {/* Search results view (shown when search is active and not viewing a specific email) */}
-        {activeSearchQuery && viewMode !== "full" && <SearchResultsView />}
+        {inboxDesign === "classic" && activeSearchQuery && viewMode !== "full" && (
+          <SearchResultsView />
+        )}
 
         {/* Split mode: dense email list — kept mounted (hidden) in full mode AND
            during search, so going back is instant and keeps the scroll position,
@@ -2286,12 +2096,9 @@ export default function App() {
             <EmailList />
           </div>
         )}
-        {inboxDesign === "new" && <Inbox isHidden={!!activeSearchQuery} />}
 
-        {/* Full mode: full email detail view. The new look has its own, beside the list. */}
-        {viewMode === "full" && (inboxDesign === "classic" || activeSearchQuery) && (
-          <EmailDetail isFullView />
-        )}
+        {/* Full mode: full email detail view */}
+        {inboxDesign === "classic" && viewMode === "full" && <EmailDetail isFullView />}
       </div>
 
       {/* Keyboard hints bar */}
@@ -2360,11 +2167,19 @@ function SnoozeOverlay() {
   } = useAppStore();
   const setShowSnoozeMenu = useAppStore((s) => s.setShowSnoozeMenu);
   const { threads: currentThreads } = useThreadedEmails();
-  const isNewLook = useAppStore((s) => s.inboxDesign === "new" && !s.activeSearchQuery);
+  const isNewLook = useAppStore((s) => s.inboxDesign === "new");
   // Read once on opening: by the time a snooze is saved, the thread may have left the list
-  const [advanceThreads] = useState(() => selectAdvanceThreads(useAppStore.getState()));
+  const [advanceThreads] = useState(() => {
+    const state = useAppStore.getState();
+    return state.activeSearchQuery ? selectSearchThreads(state) : selectAdvanceThreads(state);
+  });
 
-  const selectedEmail = emails.find((e) => e.id === selectedEmailId);
+  // Determine if we're in batch mode (any multi-select, even 1 thread via 'x')
+  const isBatchSnooze = selectedThreadIds.size > 0;
+  // The open email may not be one of the checked ones
+  const selectedEmail = isBatchSnooze
+    ? currentThreads.find((t) => selectedThreadIds.has(t.threadId))?.latestEmail
+    : emails.find((e) => e.id === selectedEmailId);
 
   // Snoozes belong to the account that owns the thread. currentAccountId is null
   // in "All Inboxes", and a batch there can span several accounts.
@@ -2372,8 +2187,142 @@ function SnoozeOverlay() {
 
   if (!selectedEmail || !selectedAccountId) return null;
 
-  // Determine if we're in batch mode (any multi-select, even 1 thread via 'x')
-  const isBatchSnooze = selectedThreadIds.size > 0;
+  const handleSnoozed = (snoozedEmail: SnoozedEmail) => {
+    if (isBatchSnooze) {
+      // Batch snooze: snooze all selected threads using the same snoozeUntil time
+      const snoozeUntil = snoozedEmail.snoozeUntil;
+      const threadIdsToSnooze = Array.from(selectedThreadIds);
+
+      // Close menu and clear selection immediately
+      const isOpenOneSnoozed = selectedThreadIds.has(selectedThreadId ?? "");
+      useAppStore.setState({
+        // The classic look also closes an open email that wasn't checked
+        ...((isOpenOneSnoozed || !isNewLook) && { selectedThreadId: null, selectedEmailId: null }),
+        showSnoozeMenu: false,
+        viewMode: "split" as const,
+      });
+      clearSelectedThreads();
+
+      // Snooze remaining threads (the first one was already snoozed by SnoozeMenu)
+      const otherThreadIds = threadIdsToSnooze.filter((tid) => tid !== snoozedEmail.threadId);
+
+      // Optimistically update snoozed state synchronously so undo can
+      // immediately find and remove it (rAF would race with fast undo).
+      useAppStore.setState((state) => {
+        const newSnoozedIds = new Set(state.snoozedThreadIds);
+        const newSnoozedMap = new Map(state.snoozedThreads);
+
+        // Add first thread
+        newSnoozedIds.add(snoozedEmail.threadId);
+        newSnoozedMap.set(snoozedEmail.threadId, snoozedEmail);
+
+        // Add remaining threads with unique ids and explicit accountId
+        for (const tid of otherThreadIds) {
+          const thread = currentThreads.find((t) => t.threadId === tid);
+          if (thread) {
+            newSnoozedIds.add(tid);
+            newSnoozedMap.set(tid, {
+              id: `snooze-${tid}-${Date.now()}`,
+              emailId: thread.latestEmail.id,
+              threadId: tid,
+              accountId: thread.latestEmail.accountId ?? selectedAccountId,
+              snoozeUntil: snoozedEmail.snoozeUntil,
+              snoozedAt: snoozedEmail.snoozedAt,
+            });
+          }
+        }
+
+        return { snoozedThreadIds: newSnoozedIds, snoozedThreads: newSnoozedMap };
+      });
+
+      // Queue undo synchronously to avoid race with other actions in the rAF delay
+      addUndoAction({
+        id: `snooze-batch-${Date.now()}`,
+        type: "snooze",
+        threadCount: threadIdsToSnooze.length,
+        accountId: selectedAccountId,
+        emails: [],
+        scheduledAt: Date.now(),
+        delayMs: 5000,
+        snoozedThreadIds: threadIdsToSnooze,
+      });
+
+      // Fire API calls for remaining threads in background
+      for (const tid of otherThreadIds) {
+        const thread = currentThreads.find((t) => t.threadId === tid);
+        if (thread) {
+          const { id, accountId } = thread.latestEmail;
+          window.api.snooze
+            .snooze(id, tid, accountId ?? selectedAccountId, snoozeUntil)
+            .catch((err: unknown) => console.error("Batch snooze failed for thread", tid, err));
+        }
+      }
+    } else {
+      // Single thread snooze (original behavior)
+      // Clear any multi-select state (e.g. user selected 1 thread via x/Cmd+click)
+      clearSelectedThreads();
+      const currentIndex = currentThreads.findIndex((t) => t.threadId === selectedThreadId);
+      let nextThreadId: string | null = null;
+      let nextEmailId: string | null = null;
+      if (currentIndex >= 0 && currentThreads.length > 1) {
+        const nextIndex = Math.min(currentIndex, currentThreads.length - 2);
+        const nextThread = currentThreads.filter((t) => t.threadId !== selectedThreadId)[nextIndex];
+        if (nextThread) {
+          nextThreadId = nextThread.threadId;
+          nextEmailId = nextThread.latestEmail.id;
+        }
+      }
+
+      const snoozedThreadId = snoozedEmail.threadId;
+
+      if (isNewLook) {
+        setShowSnoozeMenu(false);
+        openNextThread(advanceThreads, snoozedThreadId);
+      } else {
+        useAppStore.setState({
+          selectedThreadId: nextThreadId,
+          selectedEmailId: nextEmailId,
+          showSnoozeMenu: false,
+          viewMode: "split" as const,
+        });
+      }
+
+      useAppStore.setState((state) => {
+        const newSnoozedIds = new Set(state.snoozedThreadIds);
+        newSnoozedIds.add(snoozedEmail.threadId);
+        const newSnoozedMap = new Map(state.snoozedThreads);
+        newSnoozedMap.set(snoozedEmail.threadId, snoozedEmail);
+        return { snoozedThreadIds: newSnoozedIds, snoozedThreads: newSnoozedMap };
+      });
+
+      // Queue undo synchronously to avoid race with other actions in the rAF delay
+      addUndoAction({
+        id: `snooze-${snoozedThreadId}-${Date.now()}`,
+        type: "snooze",
+        threadCount: 1,
+        accountId: selectedAccountId,
+        emails: [],
+        scheduledAt: Date.now(),
+        delayMs: 5000,
+        snoozedThreadIds: [snoozedThreadId],
+      });
+    }
+  };
+
+  if (isNewLook) {
+    return (
+      <div className="inbox-more inbox-snooze">
+        <SnoozeList
+          onSnooze={(until) => {
+            void snoozeEmail(selectedEmail, selectedAccountId, until).then(
+              (snoozed) => snoozed && handleSnoozed(snoozed),
+            );
+          }}
+          onClose={() => setShowSnoozeMenu(false)}
+        />
+      </div>
+    );
+  }
 
   return (
     <div
@@ -2391,132 +2340,7 @@ function SnoozeOverlay() {
           emailId={selectedEmail.id}
           threadId={selectedEmail.threadId}
           accountId={selectedAccountId}
-          onSnooze={(snoozedEmail: SnoozedEmail) => {
-            if (isBatchSnooze) {
-              // Batch snooze: snooze all selected threads using the same snoozeUntil time
-              const snoozeUntil = snoozedEmail.snoozeUntil;
-              const threadIdsToSnooze = Array.from(selectedThreadIds);
-
-              // Close menu and clear selection immediately
-              useAppStore.setState({
-                selectedThreadId: null,
-                selectedEmailId: null,
-                showSnoozeMenu: false,
-                viewMode: "split" as const,
-              });
-              clearSelectedThreads();
-
-              // Snooze remaining threads (the first one was already snoozed by SnoozeMenu)
-              const otherThreadIds = threadIdsToSnooze.filter(
-                (tid) => tid !== snoozedEmail.threadId,
-              );
-
-              // Optimistically update snoozed state synchronously so undo can
-              // immediately find and remove it (rAF would race with fast undo).
-              useAppStore.setState((state) => {
-                const newSnoozedIds = new Set(state.snoozedThreadIds);
-                const newSnoozedMap = new Map(state.snoozedThreads);
-
-                // Add first thread
-                newSnoozedIds.add(snoozedEmail.threadId);
-                newSnoozedMap.set(snoozedEmail.threadId, snoozedEmail);
-
-                // Add remaining threads with unique ids and explicit accountId
-                for (const tid of otherThreadIds) {
-                  const thread = currentThreads.find((t) => t.threadId === tid);
-                  if (thread) {
-                    newSnoozedIds.add(tid);
-                    newSnoozedMap.set(tid, {
-                      id: `snooze-${tid}-${Date.now()}`,
-                      emailId: thread.latestEmail.id,
-                      threadId: tid,
-                      accountId: thread.latestEmail.accountId ?? selectedAccountId,
-                      snoozeUntil: snoozedEmail.snoozeUntil,
-                      snoozedAt: snoozedEmail.snoozedAt,
-                    });
-                  }
-                }
-
-                return { snoozedThreadIds: newSnoozedIds, snoozedThreads: newSnoozedMap };
-              });
-
-              // Queue undo synchronously to avoid race with other actions in the rAF delay
-              addUndoAction({
-                id: `snooze-batch-${Date.now()}`,
-                type: "snooze",
-                threadCount: threadIdsToSnooze.length,
-                accountId: selectedAccountId,
-                emails: [],
-                scheduledAt: Date.now(),
-                delayMs: 5000,
-                snoozedThreadIds: threadIdsToSnooze,
-              });
-
-              // Fire API calls for remaining threads in background
-              for (const tid of otherThreadIds) {
-                const thread = currentThreads.find((t) => t.threadId === tid);
-                if (thread) {
-                  const { id, accountId } = thread.latestEmail;
-                  window.api.snooze
-                    .snooze(id, tid, accountId ?? selectedAccountId, snoozeUntil)
-                    .catch((err: unknown) =>
-                      console.error("Batch snooze failed for thread", tid, err),
-                    );
-                }
-              }
-            } else {
-              // Single thread snooze (original behavior)
-              // Clear any multi-select state (e.g. user selected 1 thread via x/Cmd+click)
-              clearSelectedThreads();
-              const currentIndex = currentThreads.findIndex((t) => t.threadId === selectedThreadId);
-              let nextThreadId: string | null = null;
-              let nextEmailId: string | null = null;
-              if (currentIndex >= 0 && currentThreads.length > 1) {
-                const nextIndex = Math.min(currentIndex, currentThreads.length - 2);
-                const nextThread = currentThreads.filter((t) => t.threadId !== selectedThreadId)[
-                  nextIndex
-                ];
-                if (nextThread) {
-                  nextThreadId = nextThread.threadId;
-                  nextEmailId = nextThread.latestEmail.id;
-                }
-              }
-
-              const snoozedThreadId = snoozedEmail.threadId;
-
-              if (isNewLook) {
-                setShowSnoozeMenu(false);
-                openNextThread(advanceThreads, snoozedThreadId);
-              } else {
-                useAppStore.setState({
-                  selectedThreadId: nextThreadId,
-                  selectedEmailId: nextEmailId,
-                  showSnoozeMenu: false,
-                  viewMode: "split" as const,
-                });
-              }
-
-              useAppStore.setState((state) => {
-                const newSnoozedIds = new Set(state.snoozedThreadIds);
-                newSnoozedIds.add(snoozedEmail.threadId);
-                const newSnoozedMap = new Map(state.snoozedThreads);
-                newSnoozedMap.set(snoozedEmail.threadId, snoozedEmail);
-                return { snoozedThreadIds: newSnoozedIds, snoozedThreads: newSnoozedMap };
-              });
-
-              // Queue undo synchronously to avoid race with other actions in the rAF delay
-              addUndoAction({
-                id: `snooze-${snoozedThreadId}-${Date.now()}`,
-                type: "snooze",
-                threadCount: 1,
-                accountId: selectedAccountId,
-                emails: [],
-                scheduledAt: Date.now(),
-                delayMs: 5000,
-                snoozedThreadIds: [snoozedThreadId],
-              });
-            }
-          }}
+          onSnooze={handleSnoozed}
           onClose={() => setShowSnoozeMenu(false)}
         />
       </div>

@@ -604,6 +604,11 @@ export type DashboardEmail = {
     senderType?: SenderType;
     automatedCategory?: AutomatedCategory;
     analyzedAt: number;
+    // What the sender wants, in a line for the list, and the sentence that says
+    // so, copied from the email to be highlighted. Both are missing until the AI
+    // has looked; `ask` is "" when no one sentence says it.
+    wants?: string;
+    ask?: string;
   };
   draft?: {
     body: string;

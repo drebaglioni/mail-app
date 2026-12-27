@@ -7,7 +7,7 @@
  * the analyzer already has the thread history or only needs the latest message.
  */
 
-function isHtml(body: string): boolean {
+export function isHtml(body: string): boolean {
   return /<(div|span|p|br|html|body|table|tr|td|a|img|ul|ol|li|h[1-6]|blockquote|style|head|meta|link)(\s|>|\/)/i.test(
     body,
   );

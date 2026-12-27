@@ -126,7 +126,7 @@ export type PrefetchProgress = {
   queueLength: number;
   currentTask?: {
     emailId: string;
-    type: "analysis" | "sender-profile" | "agent-draft" | "archive-ready";
+    type: "analysis" | "ask" | "sender-profile" | "agent-draft" | "archive-ready";
   };
   processed: {
     analysis: number;
@@ -1130,9 +1130,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   openSearch: () => set({ isSearchOpen: true }),
   closeSearch: () => set({ isSearchOpen: false }),
   setActiveSearch: (query, results) =>
-    set({
+    set((state) => ({
       // Show the results, not whatever email happened to be open
       viewMode: "split",
+      ...(state.inboxDesign === "new"
+        ? { selectedThreadId: null, selectedEmailId: null, selectedThreadIds: new Set() }
+        : {}),
       activeSearchQuery: query,
       activeSearchResults: results,
       isSearchOpen: false,
@@ -1141,7 +1144,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       remoteSearchError: null,
       remoteSearchNextPageToken: null,
       remoteSearchLoadingMore: false,
-    }),
+    })),
   setActiveSearchResults: (results) => set({ activeSearchResults: results }),
   clearActiveSearch: () =>
     set({
@@ -2580,10 +2583,10 @@ export function selectSplitFilteredThreads(state: AppState) {
 /**
  * Whether the user is reading an email ("full") or looking at the list
  * ("split"). The new look shows both at once, so there it follows from whether
- * an email is open. Search results still take over the window in either look.
+ * an email is open.
  */
 export function selectViewMode(state: AppState): AppState["viewMode"] {
-  if (state.inboxDesign !== "new" || state.activeSearchQuery) return state.viewMode;
+  if (state.inboxDesign !== "new") return state.viewMode;
   return state.selectedThreadId || state.composeState?.isOpen ? "full" : "split";
 }
 

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { type IpcResponse } from "../../shared/types";
 import { reconfigurePostHog } from "../services/posthog";
+import { useAppStore } from "../store";
 
 interface SetupWizardProps {
   onComplete: () => void;
@@ -16,6 +17,7 @@ interface ExtensionAuthInfo {
 }
 
 export function SetupWizard({ onComplete }: SetupWizardProps) {
+  const isNewLook = useAppStore((s) => s.inboxDesign === "new");
   const [step, setStep] = useState<Step>("loading");
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -212,7 +214,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
   const currentStepIndex = visibleSteps.indexOf(step);
 
   return (
-    <div className="h-screen flex flex-col exo-app-bg">
+    <div className="exo-setup h-screen flex flex-col exo-app-bg">
       {/* Titlebar */}
       <div className="titlebar-drag h-12 exo-elevated border-b exo-border-subtle flex items-center px-4">
         <div className="w-20" /> {/* Space for traffic lights */}
@@ -220,7 +222,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
       </div>
 
       {/* Content */}
-      <div className="flex-1 flex items-center justify-center p-8">
+      <div className="exo-settings-body flex-1 flex items-center justify-center p-8">
         <div className="max-w-xl w-full exo-elevated rounded-xl shadow-lg dark:shadow-black/40 p-8">
           {step === "loading" && (
             <div className="flex justify-center">
@@ -230,7 +232,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
 
           {step === "credentials" && (
             <>
-              <h2 className="text-2xl font-bold exo-text-primary mb-4">Google Cloud Credentials</h2>
+              <h2 className="text-2xl font-bold exo-text-primary mb-4">Google Cloud credentials</h2>
               <p className="exo-text-secondary mb-6">
                 Exo needs Google OAuth credentials to access your Gmail account. You'll need to
                 create a Google Cloud project with the Gmail API enabled.
@@ -308,7 +310,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
 
           {step === "oauth" && (
             <>
-              <h2 className="text-2xl font-bold exo-text-primary mb-4">Authorize Gmail Access</h2>
+              <h2 className="text-2xl font-bold exo-text-primary mb-4">Authorize Gmail access</h2>
               <p className="exo-text-secondary mb-6">
                 Click the button below to authorize Exo to read your emails and create drafts. A
                 browser window will open for you to sign in with Google.
@@ -348,7 +350,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
 
           {step === "extensions" && (
             <>
-              <h2 className="text-2xl font-bold exo-text-primary mb-4">Connect Services</h2>
+              <h2 className="text-2xl font-bold exo-text-primary mb-4">Connect services</h2>
               <p className="exo-text-secondary mb-6">
                 Some extensions need authentication to enrich your emails. You can connect them now
                 or later.
@@ -373,7 +375,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
                             Connecting...
                           </span>
                         ) : (
-                          "Login"
+                          "Sign in"
                         )}
                       </button>
                     ) : (
@@ -412,7 +414,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
 
           {step === "analytics" && (
             <>
-              <h2 className="text-2xl font-bold exo-text-primary mb-4">Help Improve Exo</h2>
+              <h2 className="text-2xl font-bold exo-text-primary mb-4">Help improve Exo</h2>
               <p className="exo-text-secondary mb-6">
                 We collect usage data and error reports to improve the app. No email content is ever
                 sent — only app interactions and crash diagnostics. Your email address is sent so we
@@ -421,7 +423,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
 
               <label className="flex items-center justify-between p-4 border exo-border-subtle rounded-lg cursor-pointer mb-6">
                 <div>
-                  <div className="font-medium exo-text-primary">Usage Analytics</div>
+                  <div className="font-medium exo-text-primary">Usage analytics</div>
                   <div className="text-sm exo-text-muted">
                     Crash reports, app usage data, and session recordings for debugging
                   </div>
@@ -473,7 +475,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
                 disabled={isLoading}
                 className="w-full py-3 bg-[var(--exo-accent)] text-white font-medium rounded-lg hover:bg-[var(--exo-accent-strong)] transition-colors disabled:opacity-50"
               >
-                Get Started
+                Get started
               </button>
             </>
           )}
@@ -481,16 +483,22 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
           {/* Step indicator — only shows steps the user will actually visit */}
           {step !== "loading" && visibleSteps.length > 0 && (
             <div className="flex justify-center gap-2 mt-6">
-              {visibleSteps.map((s, i) => (
-                <div
-                  key={s}
-                  className={`w-2 h-2 rounded-full transition-colors ${
-                    i <= currentStepIndex
-                      ? "bg-[var(--exo-accent)]"
-                      : "bg-[var(--exo-border-subtle)]"
-                  }`}
-                />
-              ))}
+              {isNewLook ? (
+                <p>
+                  Step {currentStepIndex + 1} of {visibleSteps.length}
+                </p>
+              ) : (
+                visibleSteps.map((s, i) => (
+                  <div
+                    key={s}
+                    className={`w-2 h-2 rounded-full transition-colors ${
+                      i <= currentStepIndex
+                        ? "bg-[var(--exo-accent)]"
+                        : "bg-[var(--exo-border-subtle)]"
+                    }`}
+                  />
+                ))
+              )}
             </div>
           )}
         </div>

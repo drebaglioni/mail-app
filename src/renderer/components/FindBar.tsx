@@ -3,6 +3,7 @@ import { useAppStore } from "../store";
 
 export function FindBar() {
   const closeFindBar = useAppStore((s) => s.closeFindBar);
+  const isNewLook = useAppStore((s) => s.inboxDesign === "new");
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -10,6 +11,10 @@ export function FindBar() {
   const matchCountRef = useRef<HTMLSpanElement>(null);
   // Track last known match state for optimistic UI updates on Enter.
   const lastMatchRef = useRef({ ordinal: 0, total: 0 });
+  const isForwardRef = useRef(true);
+  // Chromium also finds the words typed in this bar. In the new look the bar
+  // comes first on the page, so that is always match 1: skip it, don't count it.
+  const ownMatches = isNewLook ? 1 : 0;
 
   const close = useCallback(() => {
     window.api.find.stop();
@@ -30,17 +35,27 @@ export function FindBar() {
   // Listen for find results — buffer them, don't update DOM immediately.
   useEffect(() => {
     window.api.find.removeResultListener();
-    window.api.find.onResult((result: { activeMatchOrdinal: number; matches: number }) => {
-      lastMatchRef.current = { ordinal: result.activeMatchOrdinal, total: result.matches };
-      if (matchCountRef.current) {
-        matchCountRef.current.textContent =
-          result.matches > 0 ? `${result.activeMatchOrdinal} of ${result.matches}` : "No matches";
-      }
-    });
+    window.api.find.onResult(
+      (result: { activeMatchOrdinal: number; matches: number; isFinal: boolean }) => {
+        const ordinal = result.activeMatchOrdinal - ownMatches;
+        const total = result.matches - ownMatches;
+        if (ownMatches > 0) {
+          if (!result.isFinal) return;
+          if (ordinal === 0 && total > 0 && inputRef.current?.value) {
+            window.api.find.find(inputRef.current.value, { forward: isForwardRef.current });
+            return;
+          }
+        }
+        lastMatchRef.current = { ordinal, total };
+        if (matchCountRef.current) {
+          matchCountRef.current.textContent = total > 0 ? `${ordinal} of ${total}` : "No matches";
+        }
+      },
+    );
     return () => {
       window.api.find.removeResultListener();
     };
-  }, []);
+  }, [ownMatches]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -62,6 +77,7 @@ export function FindBar() {
       if (matchCountRef.current) matchCountRef.current.textContent = "";
       return;
     }
+    isForwardRef.current = forward ?? true;
     window.api.find.find(text, { findNext: findNext ?? false, forward: forward ?? true });
   }, []);
 
@@ -143,6 +159,32 @@ export function FindBar() {
       findText(query, true, false);
     }
   };
+
+  if (isNewLook) {
+    return (
+      <div className="inbox-acts inbox-find" role="search" data-testid="find-bar">
+        <input
+          ref={inputRef}
+          autoFocus
+          value={query}
+          onChange={(e) => handleInputChange(e.target.value)}
+          placeholder="Find words on this page"
+          aria-label="Find words on this page"
+          data-testid="find-bar-input"
+        />
+        <span ref={matchCountRef} role="status" data-testid="find-bar-count" />
+        <button onClick={goPrev} title="Shift+Enter">
+          Previous
+        </button>
+        <button onClick={goNext} title="Enter">
+          Next
+        </button>
+        <button onClick={close}>
+          Close <kbd>Esc</kbd>
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div
