@@ -85,6 +85,21 @@ test.describe("Writing", () => {
     await expect(reply()).toContainText("Copy and notes come today.");
   });
 
+  test("who a reply goes to is kept when another email is opened", async () => {
+    const people = page.getByTestId("inline-reply-summary");
+    await people.click();
+    await page.getByTestId("address-input-cc").locator("input").fill("sam@example.com");
+    await page.keyboard.press("Enter");
+    await expect(people).toContainText("sam");
+    await page.keyboard.press("Escape");
+    const name = await openName().textContent();
+    await page.keyboard.press("j");
+    await expect(openName()).not.toHaveText(name ?? "");
+    await page.keyboard.press("k");
+    await expect(openName()).toHaveText(name ?? "");
+    await expect(people).toContainText("sam");
+  });
+
   test("a snippet fills in the name of the person the email is to", async () => {
     await page.keyboard.press("Meta+,");
     const settings = page.getByTestId("settings-panel");

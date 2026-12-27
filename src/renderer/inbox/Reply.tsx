@@ -155,8 +155,11 @@ export function Reply({
   const isBlank = !form.bodyText.trim() && !hasOwnFile;
   const content = [inOneLine(form.bodyText), ...attachments.map(({ id }) => id)].join("|");
   const kept = useRef(draft?.isUnsaved ? undefined : content);
+  // Can't be told from the addresses, because the form takes the user's own out of Cc
+  const hasNewPeople = useRef(false);
   const keep = () => {
-    if (isFinished.current || isBlank || content === kept.current) return;
+    const isSame = content === kept.current && !hasNewPeople.current;
+    if (isFinished.current || isBlank || isSame) return;
     onKeep({
       bodyHtml: form.bodyHtml,
       bodyText: form.bodyText,
@@ -365,6 +368,9 @@ export function Reply({
             names={names}
             accountId={accountId}
             accountEmail={accountEmail}
+            onEdit={() => {
+              hasNewPeople.current = true;
+            }}
             showsAll={fields === "all"}
             onShowAll={() => setFields("all")}
             startsInTo={isForward && form.to.length === 0}

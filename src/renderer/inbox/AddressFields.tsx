@@ -14,6 +14,7 @@ export function AddressFields({
   accountId,
   accountEmail,
   onAccountChange,
+  onEdit,
   showsAll,
   onShowAll,
   startsInTo = false,
@@ -25,6 +26,8 @@ export function AddressFields({
   accountEmail: string;
   /** Lets From pick another account too. A reply has to stay in its own. */
   onAccountChange?: (accountId: string) => void;
+  /** Runs when the user changes who it goes to. */
+  onEdit?: () => void;
   showsAll: boolean;
   onShowAll: () => void;
   startsInTo?: boolean;
@@ -48,14 +51,20 @@ export function AddressFields({
       fieldId={id}
       label={label}
       value={value}
-      onChange={onChange}
+      onChange={(addresses) => {
+        onChange(addresses);
+        onEdit?.();
+      }}
       inputRef={ref}
       autoFocus={id === "to" && startsInTo}
       picksFirst
       nameMap={names}
       onTab={next ? () => next.current?.focus() : onTabFromLast}
       onSuggestionSelected={form.handleSuggestionSelected}
-      onChipDrop={(address, from) => form.handleRecipientDrop(id, address, from)}
+      onChipDrop={(address, from) => {
+        form.handleRecipientDrop(id, address, from);
+        onEdit?.();
+      }}
       onChipDragStart={form.handleRecipientDragStart}
     />
   );
