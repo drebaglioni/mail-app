@@ -52,7 +52,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
   useEffect(() => {
     (
       window.api.gmail.checkAuth() as Promise<
-        IpcResponse<{ hasCredentials: boolean; hasTokens: boolean; hasLlmProvider?: boolean }>
+        IpcResponse<{ hasCredentials: boolean; hasTokens: boolean }>
       >
     )
       .then((authResult) => {

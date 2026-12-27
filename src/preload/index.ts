@@ -9,8 +9,6 @@ const api = {
   },
   // Gmail operations
   gmail: {
-    fetchUnread: (maxResults?: number, accountId?: string): Promise<unknown> =>
-      ipcRenderer.invoke("gmail:fetch-unread", { maxResults, accountId }),
     createDraft: (
       emailId: string,
       body: string,
@@ -234,6 +232,7 @@ const api = {
     validateApiKey: (apiKey: string): Promise<unknown> =>
       ipcRenderer.invoke("settings:validate-api-key", { apiKey }),
     codexAuthStatus: (): Promise<unknown> => ipcRenderer.invoke("settings:codex-auth-status"),
+    aiProblem: (): Promise<unknown> => ipcRenderer.invoke("settings:ai-problem"),
     testCodexConnection: (): Promise<unknown> =>
       ipcRenderer.invoke("settings:test-codex-connection"),
     validateOllamaKey: (apiKey: string): Promise<unknown> =>

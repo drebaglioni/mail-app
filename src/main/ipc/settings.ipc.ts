@@ -24,7 +24,11 @@ import {
 } from "../../shared/types";
 import { resetAnalyzer } from "./analysis.ipc";
 import { resetArchiveReadyAnalyzer } from "./archive-ready.ipc";
-import { getCodexAuthStatus, testCodexConnection } from "../services/codex-service";
+import {
+  getCodexAuthStatus,
+  getCodexLoginProblem,
+  testCodexConnection,
+} from "../services/codex-service";
 import {
   resetClient,
   getUsageStats,
@@ -196,7 +200,10 @@ export function getConfig(): Config {
 }
 
 /** The close, minimize and zoom buttons, centered in each look's top bar. */
-export function windowButtonPosition({ inboxDesign }: Config): { x: number; y: number } {
+export function windowButtonPosition({ inboxDesign }: Pick<Config, "inboxDesign">): {
+  x: number;
+  y: number;
+} {
   return inboxDesign === "classic" ? { x: 15, y: 15 } : { x: 20, y: 17 };
 }
 
@@ -975,6 +982,20 @@ export function registerSettingsIpc(): void {
       }
     },
   );
+
+  // What keeps AI from working, if anything
+  ipcMain.handle("settings:ai-problem", async (): Promise<IpcResponse<string | null>> => {
+    if (process.env.EXO_TEST_MODE === "true" || process.env.EXO_DEMO_MODE === "true") {
+      return { success: true, data: null };
+    }
+    const { aiProvider, anthropicApiKey, codex } = getConfig();
+    if (aiProvider === "anthropic") {
+      const hasKey = Boolean(process.env.ANTHROPIC_API_KEY || anthropicApiKey);
+      return { success: true, data: hasKey ? null : "No Claude API key is saved." };
+    }
+    const status = await getCodexAuthStatus(codex?.cliPath || "codex");
+    return { success: true, data: getCodexLoginProblem(status) };
+  });
 
   ipcMain.handle("settings:test-codex-connection", async (): Promise<IpcResponse<void>> => {
     try {

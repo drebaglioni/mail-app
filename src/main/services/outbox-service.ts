@@ -1,6 +1,7 @@
 import { EventEmitter } from "events";
 import { randomUUID } from "crypto";
 import { networkMonitor } from "./network-monitor";
+import { isNetworkError } from "./network-errors";
 import {
   insertOutboxMessage,
   getOutboxStats,
@@ -367,9 +368,8 @@ class OutboxService extends EventEmitter {
       this.emit("statsChanged", this.getStats());
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : "Send failed";
-      const isNetworkError = this.isNetworkError(error);
 
-      if (isNetworkError) {
+      if (isNetworkError(error)) {
         // Network error - go offline and stop processing
         log.info(`[Outbox] Network error sending ${item.id}, going offline`);
         networkMonitor.setOffline();
@@ -409,25 +409,6 @@ class OutboxService extends EventEmitter {
     }
 
     this.emit("statsChanged", this.getStats());
-  }
-
-  /**
-   * Check if an error is a network error
-   */
-  private isNetworkError(error: unknown): boolean {
-    const msg = error instanceof Error ? error.message : String(error);
-    return (
-      msg.includes("ENOTFOUND") ||
-      msg.includes("ETIMEDOUT") ||
-      msg.includes("ECONNREFUSED") ||
-      msg.includes("ECONNRESET") ||
-      msg.includes("socket hang up") ||
-      msg.includes("network") ||
-      (error as NodeJS.ErrnoException)?.code === "ENOTFOUND" ||
-      (error as NodeJS.ErrnoException)?.code === "ETIMEDOUT" ||
-      (error as NodeJS.ErrnoException)?.code === "ECONNREFUSED" ||
-      (error as NodeJS.ErrnoException)?.code === "ECONNRESET"
-    );
   }
 
   // Type-safe event methods

@@ -180,6 +180,7 @@ interface AccountProps {
   adding: string | null;
   error: string | null;
   onAdd: () => void;
+  onSignIn: (id: string) => void;
   onMakePrimary: (id: string) => void;
   onRemove: (id: string) => void;
 }
@@ -189,20 +190,18 @@ export function AccountSettings({
   adding,
   error,
   onAdd,
+  onSignIn,
   onMakePrimary,
   onRemove,
 }: AccountProps) {
   return (
     <>
       {accounts.map(({ id, email, isPrimary, isConnected }) => (
-        <Setting
-          key={id}
-          name={isPrimary ? "Primary" : ""}
-          about={!isConnected && "Signed out. Add it again to sign in."}
-        >
+        <Setting key={id} name={isPrimary ? "Primary" : ""} about={!isConnected && "Signed out"}>
           <div className="inbox-options">
             <span>{email}</span>
             <i />
+            {!isConnected && <button onClick={() => onSignIn(id)}>Sign in</button>}
             {!isPrimary && <button onClick={() => onMakePrimary(id)}>Make primary</button>}
             <button onClick={() => onRemove(id)}>Remove</button>
           </div>

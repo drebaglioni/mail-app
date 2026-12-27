@@ -1,7 +1,8 @@
-import { google, type gmail_v1 } from "googleapis";
+import { gmail as openGmail, type gmail_v1 } from "@googleapis/gmail";
+import { oauth2 as openOauth2 } from "@googleapis/oauth2";
 import { OAuth2Client } from "google-auth-library";
 import { createServer, type Server } from "http";
-import { readFile, writeFile, readdir, copyFile, access } from "fs/promises";
+import { readFile, writeFile, readdir, copyFile, access, rename } from "fs/promises";
 import { existsSync } from "fs";
 import { homedir } from "os";
 import { join } from "path";
@@ -119,6 +120,12 @@ const _clientSecret = import.meta.env.MAIN_VITE_GOOGLE_CLIENT_SECRET ?? "";
 const BUNDLED_CREDENTIALS: Credentials | null =
   _clientId && _clientSecret ? { client_id: _clientId, client_secret: _clientSecret } : null;
 
+/** In one step, because the calendar reads the same file and may do so meanwhile. */
+async function replaceFile(path: string, content: string): Promise<void> {
+  await writeFile(`${path}.new`, content);
+  await rename(`${path}.new`, path);
+}
+
 /**
  * Detect whether an error is an OAuth authentication error (expired/revoked token).
  * Used by email-sync to distinguish auth failures from transient network errors.
@@ -140,7 +147,7 @@ export function isAuthError(error: unknown): boolean {
 
 export class GmailClient {
   private oauth2Client: OAuth2Client | null = null;
-  private gmail: ReturnType<typeof google.gmail> | null = null;
+  private gmail: gmail_v1.Gmail | null = null;
   private lastHistoryId: string | null = null;
   private accountId: string; // For multi-account support
   private cachedAccountInfo: { email: string; displayName: string | null } | null | undefined =
@@ -194,7 +201,7 @@ export class GmailClient {
           return { ...existing, ...tokens };
         })
         .catch(() => tokens)
-        .then((merged) => writeFile(tokensFile, JSON.stringify(merged, null, 2)))
+        .then((merged) => replaceFile(tokensFile, JSON.stringify(merged, null, 2)))
         .catch((err) => {
           log.error(
             { err: err },
@@ -203,10 +210,10 @@ export class GmailClient {
         });
     });
 
-    const tokens = await this.loadOrRefreshTokens();
+    const tokens = await this.loadTokens();
     this.oauth2Client.setCredentials(tokens);
 
-    this.gmail = google.gmail({ version: "v1", auth: this.oauth2Client });
+    this.gmail = openGmail({ version: "v1", auth: this.oauth2Client });
     log.info("Connected to Gmail API");
   }
 
@@ -267,37 +274,12 @@ export class GmailClient {
     return existsSync(getTokensFile(this.accountId));
   }
 
-  private async loadOrRefreshTokens(): Promise<{ access_token: string; refresh_token: string }> {
+  private async loadTokens(): Promise<{ access_token: string; refresh_token: string }> {
     const tokensFile = getTokensFile(this.accountId);
-    if (existsSync(tokensFile)) {
-      const content = await readFile(tokensFile, "utf-8");
-      const tokens = JSON.parse(content);
-
-      // Check if access token is expired (or about to expire in the next 5 minutes)
-      const expiryDate = tokens.expiry_date as number | undefined;
-      const isExpired = expiryDate != null && expiryDate < Date.now() + 5 * 60 * 1000;
-
-      if (isExpired && tokens.refresh_token) {
-        log.info(`[Gmail] Access token expired for ${this.accountId}, attempting refresh`);
-        try {
-          // Use a temporary client to refresh since this.oauth2Client already exists
-          this.oauth2Client!.setCredentials(tokens);
-          const { credentials } = await this.oauth2Client!.refreshAccessToken();
-          const merged = { ...tokens, ...credentials };
-          await writeFile(tokensFile, JSON.stringify(merged, null, 2));
-          log.info(`[Gmail] Token refresh successful for ${this.accountId}`);
-          return merged as { access_token: string; refresh_token: string };
-        } catch (err) {
-          // Refresh failed — token is likely revoked (Google "testing" mode 7-day expiry)
-          log.error({ err: err }, `[Gmail] Token refresh failed for ${this.accountId}`);
-          throw err;
-        }
-      }
-
-      return tokens;
-    }
-
-    return this.doOAuthFlow();
+    if (!existsSync(tokensFile)) return this.doOAuthFlow();
+    // An expired access token is refreshed by OAuth2Client with the first
+    // request. Doing it here would hold up the inbox until Google has answered.
+    return JSON.parse(await readFile(tokensFile, "utf-8"));
   }
 
   private async doOAuthFlow(): Promise<{ access_token: string; refresh_token: string }> {
@@ -440,7 +422,7 @@ export class GmailClient {
     }
     const tokens = await this.doOAuthFlow();
     this.oauth2Client.setCredentials(tokens);
-    this.gmail = google.gmail({ version: "v1", auth: this.oauth2Client });
+    this.gmail = openGmail({ version: "v1", auth: this.oauth2Client });
     log.info(`[Gmail] Re-authenticated account ${this.accountId}`);
   }
 
@@ -1562,7 +1544,7 @@ export class GmailClient {
 
       // Last resort: fetch name from OAuth2 userinfo (requires userinfo.profile scope)
       try {
-        const oauth2 = google.oauth2({ version: "v2", auth: this.oauth2Client! });
+        const oauth2 = openOauth2({ version: "v2", auth: this.oauth2Client! });
         const userInfo = await oauth2.userinfo.get();
         const name = userInfo.data.name?.trim() || null;
         if (name) {

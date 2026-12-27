@@ -1,8 +1,7 @@
 import { ipcMain } from "electron";
 import { GmailClient } from "../services/gmail-client";
-import { saveEmail, getEmailIds, getInboxEmails, getEmail, saveAccount, getAccounts } from "../db";
-import { getConfig } from "./settings.ipc";
-import { getCodexAuthStatus, getCodexLoginProblem } from "../services/codex-service";
+import { getEmail, saveAccount, getAccounts } from "../db";
+import { getEmailSyncService } from "./sync.ipc";
 import type { IpcResponse, DashboardEmail } from "../../shared/types";
 import { DEMO_INBOX_EMAILS, DEMO_EXPECTED_ANALYSIS } from "../demo/fake-inbox";
 import { createLogger } from "../services/logger";
@@ -12,8 +11,6 @@ const log = createLogger("gmail-ipc");
 const isTestMode = process.env.EXO_TEST_MODE === "true";
 const isDemoMode = process.env.EXO_DEMO_MODE === "true";
 const useFakeData = isTestMode || isDemoMode;
-
-const gmailClients = new Map<string, GmailClient>();
 
 // Track the client used during initial OAuth so it can be cancelled
 let pendingOAuthClient: GmailClient | null = null;
@@ -38,75 +35,19 @@ function resolveTargetAccountId(accountId?: string): string {
   return fallbackId;
 }
 
-export async function getClient(accountId = "default"): Promise<GmailClient> {
-  const existing = gmailClients.get(accountId);
-  if (existing) {
-    return existing;
-  }
-
-  const client = new GmailClient(accountId);
-  await client.connect();
-  gmailClients.set(accountId, client);
-  return client;
-}
-
 export function registerGmailIpc(): void {
-  // Check authentication status
+  // Check authentication status. The first screen waits for this, so it only
+  // looks at what is saved.
   ipcMain.handle(
     "gmail:check-auth",
-    async (): Promise<
-      IpcResponse<{
-        hasCredentials: boolean;
-        hasTokens: boolean;
-        hasAnthropicKey: boolean;
-        hasCodexAuth: boolean;
-        aiProblem: string | null;
-        hasLlmProvider: boolean;
-      }>
-    > => {
-      // In demo/test mode, always return authenticated
-      if (useFakeData) {
-        return {
-          success: true,
-          data: {
-            hasCredentials: true,
-            hasTokens: true,
-            hasAnthropicKey: true,
-            hasCodexAuth: true,
-            aiProblem: null,
-            hasLlmProvider: true,
-          },
-        };
-      }
+    async (): Promise<IpcResponse<{ hasCredentials: boolean; hasTokens: boolean }>> => {
+      if (useFakeData) return { success: true, data: { hasCredentials: true, hasTokens: true } };
 
-      try {
-        const client = new GmailClient();
-        const config = getConfig();
-        const hasAnthropicKey = !!(process.env.ANTHROPIC_API_KEY || config.anthropicApiKey);
-        const hasOllamaCloudKey = !!config.ollamaCloud?.apiKey;
-        const codexAuth = await getCodexAuthStatus(config.codex?.cliPath || "codex");
-        const hasCodexAuth = codexAuth.cliAvailable && codexAuth.authenticated;
-        const missingKeyProblem = hasAnthropicKey ? null : "No Claude API key is saved.";
-        return {
-          success: true,
-          data: {
-            hasCredentials: client.hasCredentials(),
-            hasTokens: client.hasTokens(),
-            hasAnthropicKey,
-            hasCodexAuth,
-            aiProblem:
-              config.aiProvider === "anthropic"
-                ? missingKeyProblem
-                : getCodexLoginProblem(codexAuth),
-            hasLlmProvider: hasAnthropicKey || hasOllamaCloudKey || hasCodexAuth,
-          },
-        };
-      } catch (error) {
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : "Unknown error",
-        };
-      }
+      const client = new GmailClient();
+      return {
+        success: true,
+        data: { hasCredentials: client.hasCredentials(), hasTokens: client.hasTokens() },
+      };
     },
   );
 
@@ -141,14 +82,10 @@ export function registerGmailIpc(): void {
     }
 
     try {
-      // Reset clients to force re-auth
-      gmailClients.clear();
-
       // Create the client manually so we can track it for cancellation
       const client = new GmailClient("default");
       pendingOAuthClient = client;
       await client.connect();
-      gmailClients.set("default", client);
       pendingOAuthClient = null;
 
       // Get the user's profile to save the account
@@ -185,73 +122,6 @@ export function registerGmailIpc(): void {
       pendingOAuthClient = null;
     }
   });
-
-  // Fetch emails (all inbox or demo data)
-  ipcMain.handle(
-    "gmail:fetch-unread",
-    async (
-      _,
-      { maxResults, accountId }: { maxResults?: number; accountId?: string },
-    ): Promise<IpcResponse<DashboardEmail[]>> => {
-      // In demo/test mode, return fake emails merged with DB state (drafts, analysis)
-      if (useFakeData) {
-        const currentInbox = getInboxEmails(accountId || "default");
-        const dbMap = new Map(currentInbox.map((e) => [e.id, e]));
-        const fakeEmails: DashboardEmail[] = DEMO_INBOX_EMAILS.slice(0, maxResults || 100)
-          .filter((email) => dbMap.has(email.id))
-          .map((email) => {
-            const dbEmail = dbMap.get(email.id)!;
-            const expectedAnalysis = DEMO_EXPECTED_ANALYSIS[email.id];
-            return {
-              ...email,
-              accountId: accountId || "default",
-              analysis:
-                dbEmail.analysis ??
-                (expectedAnalysis ? { ...expectedAnalysis, analyzedAt: Date.now() } : undefined),
-              draft: dbEmail.draft,
-            };
-          });
-        return { success: true, data: fakeEmails };
-      }
-
-      try {
-        const resolvedAccountId = resolveTargetAccountId(accountId);
-        const client = await getClient(resolvedAccountId);
-
-        // Search for all emails in inbox (most recent first)
-        const { results: searchResults } = await client.searchEmails("in:inbox", maxResults || 100);
-
-        // Get existing email IDs from DB (fast - just IDs, not full emails)
-        const existingIds = getEmailIds(resolvedAccountId);
-
-        // Fetch full email content for new emails only
-        let newEmailCount = 0;
-        for (const result of searchResults) {
-          if (!existingIds.has(result.id)) {
-            const email = await client.readEmail(result.id);
-            if (email) {
-              saveEmail(email, resolvedAccountId);
-              newEmailCount++;
-            }
-          }
-        }
-
-        if (newEmailCount > 0) {
-          log.info(`[Gmail] Fetched ${newEmailCount} new emails`);
-        }
-
-        // Get ALL inbox emails from DB (not just the ones from this API call)
-        // Return ALL inbox emails from DB (not just the ones from this API call)
-        // Analysis is handled by the prefetch service via processAllPending()
-        return { success: true, data: getInboxEmails(resolvedAccountId) };
-      } catch (error) {
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : "Unknown error",
-        };
-      }
-    },
-  );
 
   // Get single email
   ipcMain.handle(
@@ -318,7 +188,8 @@ export function registerGmailIpc(): void {
 
       try {
         const resolvedAccountId = resolveTargetAccountId(accountId);
-        const client = await getClient(resolvedAccountId);
+        const client = getEmailSyncService().getClientForAccount(resolvedAccountId);
+        if (!client) return { success: false, error: "Account not connected" };
         const email = getEmail(emailId);
 
         if (!email) {

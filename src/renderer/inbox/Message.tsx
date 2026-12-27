@@ -188,7 +188,9 @@ export const Message = memo(function Message({
         {prepared ? (
           <EmailText email={prepared} times={times} onPickTime={onPickTime} />
         ) : (
-          <p role="status">Loading</p>
+          <p role="status" className="inbox-late">
+            Loading
+          </p>
         )}
         {email.attachments && email.attachments.length > 0 && email.accountId && (
           <ReceivedFiles

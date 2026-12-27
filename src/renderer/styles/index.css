@@ -117,6 +117,11 @@ body {
   color: var(--exo-text-primary);
 }
 
+/* Until the look is known, the window's own color shows: see src/main/window.ts */
+html:not([data-look]) body {
+  background: none;
+}
+
 .exo-app-bg {
   background-color: var(--exo-bg-app);
   color: var(--exo-text-primary);

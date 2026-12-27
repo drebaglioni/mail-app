@@ -530,12 +530,10 @@ export default function App() {
   const outboxStats = useAppStore((s) => s.outboxStats);
   const scheduledMessageStats = useAppStore((s) => s.scheduledMessageStats);
   const resolvedTheme = useAppStore((s) => s.resolvedTheme);
-  const syncProgress = useAppStore((s) => s.syncProgress);
 
   // Actions — individual selectors so useAppStore() without selector doesn't subscribe to all state
   const setEmails = useAppStore((s) => s.setEmails);
   const addEmails = useAppStore((s) => s.addEmails);
-  const setLoading = useAppStore((s) => s.setLoading);
   const setError = useAppStore((s) => s.setError);
   const setShowSettings = useAppStore((s) => s.setShowSettings);
   const setAccounts = useAppStore((s) => s.setAccounts);
@@ -674,19 +672,11 @@ export default function App() {
     setSendAndArchive,
   ]);
 
-  // Before paint, so the inbox never shows in the other look's colors
+  // Before paint, so nothing ever shows in the wrong colors
   useLayoutEffect(() => {
     document.documentElement.dataset.look = inboxDesign ?? undefined;
-  }, [inboxDesign]);
-
-  // Toggle dark class on document.documentElement when resolvedTheme changes
-  useEffect(() => {
-    if (resolvedTheme === "dark") {
-      document.documentElement.classList.add("dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-    }
-  }, [resolvedTheme]);
+    document.documentElement.classList.toggle("dark", resolvedTheme === "dark");
+  }, [inboxDesign, resolvedTheme]);
 
   // Load inbox splits on mount (stored in electron-store, independent of sync)
   useEffect(() => {
@@ -1288,24 +1278,12 @@ export default function App() {
 
   // Check auth status on mount
   useEffect(() => {
-    window.api.gmail.checkAuth().then(
-      (
-        result: IpcResponse<{
-          hasCredentials: boolean;
-          hasTokens: boolean;
-          hasLlmProvider: boolean;
-        }>,
-      ) => {
-        if (result.success) {
-          // Fork policy: don't gate startup on Anthropic/LLM configuration —
-          // Codex is the default provider in this fork. Setup is required only
-          // for Gmail auth readiness.
-          setNeedsSetup(!result.data.hasTokens);
-        } else {
-          setNeedsSetup(true);
-        }
-      },
-    );
+    window.api.gmail.checkAuth().then((result: IpcResponse<{ hasTokens: boolean }>) => {
+      // Fork policy: don't gate startup on Anthropic/LLM configuration —
+      // Codex is the default provider in this fork. Setup is required only
+      // for Gmail auth readiness.
+      setNeedsSetup(!(result.success && result.data.hasTokens));
+    });
   }, []);
 
   // Set up navigator.onLine relay and fetch initial network/outbox status
@@ -1358,58 +1336,17 @@ export default function App() {
     }
   }, [needsSetup, initializeSync]);
 
-  // Fetch emails query — disabled during progressive sync to prevent
-  // setEmails (full replace) from wiping incrementally-loaded emails.
-  // Also disabled in unified ("All Inboxes") mode: gmail.fetchUnread takes
-  // a single accountId and falls back to "default" when none is provided,
-  // so running it with currentAccountId=null would return only the default
-  // account's unread set and then setEmails would WIPE every other
-  // account's emails (the visible "All Inboxes only renders one account"
-  // bug). In unified mode, initializeSync's per-account fetch fan-out is
-  // the authoritative loader; on explicit refresh, handleRefresh does its
-  // own per-account fan-out with replaceEmailsForAccount.
-  const hasActiveProgressiveSync = Object.values(syncProgress).some(
-    (p) => p !== null && p.fetched < p.total,
-  );
   // Background AI work only logs its failures, so a missing sign-in would look
   // like Exo quietly doing nothing. The user fixes it in a terminal, so poll
   // faster while it's broken to clear the banner soon after.
   const { data: aiProblem } = useQuery({
     queryKey: ["ai-problem"],
     queryFn: async () => {
-      const result: IpcResponse<{ aiProblem: string | null }> = await window.api.gmail.checkAuth();
-      return result.success ? result.data.aiProblem : null;
+      const result: IpcResponse<string | null> = await window.api.settings.aiProblem();
+      return result.success ? result.data : null;
     },
     refetchInterval: (query) => (query.state.data ? 10_000 : 5 * 60_000),
   });
-
-  const { refetch: fetchEmails, isFetching } = useQuery({
-    queryKey: ["emails", currentAccountId],
-    queryFn: async () => {
-      // currentAccountId can't be null here — the `enabled` guard below
-      // disables the query in unified mode. Narrow defensively anyway.
-      if (currentAccountId == null) return [];
-      const result = await window.api.gmail.fetchUnread(100, currentAccountId);
-      if (result.success) {
-        // Use replaceEmailsForAccount, not setEmails. setEmails would wipe
-        // every other account's emails from the store — fine when there
-        // was only one account, broken when more than one is loaded.
-        useAppStore.getState().replaceEmailsForAccount(currentAccountId, result.data);
-        return result.data;
-      }
-      throw new Error(result.error);
-    },
-    enabled: needsSetup === false && !hasActiveProgressiveSync && currentAccountId !== null,
-    // Disable auto-refetch on window focus — the sync loop + sync buffer
-    // handle keeping emails up to date. Window-focus refetch does a full
-    // refetch from DB which overwrites optimistic label updates (e.g.
-    // mark-as-read) that haven't been persisted yet.
-    refetchOnWindowFocus: false,
-  });
-
-  useEffect(() => {
-    setLoading(isFetching);
-  }, [isFetching, setLoading]);
 
   // Fetch scheduled messages list for the dropdown
   const fetchScheduledMessages = useCallback(async () => {
@@ -1459,16 +1396,6 @@ export default function App() {
         : currentAccountId
           ? [currentAccountId]
           : [];
-
-    if (targets.length === 0) {
-      // No accounts configured — fall through to legacy path.
-      try {
-        await fetchEmails();
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to fetch emails");
-      }
-      return;
-    }
 
     // allSettled so one account's failure (e.g. expired token) doesn't hide
     // the others' results. Each account's store write goes through
@@ -1557,8 +1484,8 @@ export default function App() {
     setNeedsSetup(false);
   };
 
-  // Show loading while checking auth
-  if (needsSetup === null) {
+  // Show loading while checking auth. The new look draws the empty inbox instead.
+  if (needsSetup === null && inboxDesign !== "new") {
     return (
       <div className="h-screen flex items-center justify-center exo-app-bg">
         <div className="exo-text-secondary exo-micro-label">Loading...</div>
@@ -1742,7 +1669,11 @@ export default function App() {
           so the inbox stays mounted and avoids an IPC refetch on close. */}
       {showSettings && (
         <div className="absolute inset-0 z-50">
-          <SettingsPanel onClose={() => setShowSettings(false)} initialTab={settingsInitialTab} />
+          <SettingsPanel
+            onClose={() => setShowSettings(false)}
+            onSignIn={handleReauth}
+            initialTab={settingsInitialTab}
+          />
         </div>
       )}
 
@@ -2054,13 +1985,13 @@ export default function App() {
             </button>
             <button
               onClick={handleRefresh}
-              disabled={isFetching || isSyncing}
+              disabled={isSyncing}
               className="p-3 text-[var(--exo-text-secondary)] hover:text-[var(--exo-text-primary)] hover:bg-[var(--exo-bg-surface-hover)] rounded-md transition-colors disabled:opacity-50"
               title="Refresh"
               aria-label="Refresh"
             >
               <svg
-                className={`w-5 h-5 ${isFetching || isSyncing ? "animate-spin" : ""}`}
+                className={`w-5 h-5 ${isSyncing ? "animate-spin" : ""}`}
                 fill="none"
                 stroke="currentColor"
                 viewBox="0 0 24 24"
@@ -2086,7 +2017,7 @@ export default function App() {
       <div className="flex-1 flex overflow-hidden">
         {inboxDesign === "new" && (
           <Inbox
-            isChecking={isFetching || isSyncing}
+            isChecking={isSyncing}
             hasCheckFailed={currentSyncStatus === "error" && !isCurrentAccountExpired}
             onCheckMail={() => void handleRefresh()}
             onSwitchAccount={handleAccountSwitch}

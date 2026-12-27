@@ -38,7 +38,7 @@
  */
 
 import { createServer } from "node:http";
-import { google } from "googleapis";
+import { gmail as openGmail } from "@googleapis/gmail";
 import { OAuth2Client } from "google-auth-library";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -455,7 +455,7 @@ async function main() {
   }
 
   const auth = await ensureCredentials();
-  const gmail = google.gmail({ version: "v1", auth });
+  const gmail = openGmail({ version: "v1", auth });
 
   console.log(`\nEnsuring label "${SEED_LABEL}" exists...`);
   const labelId = await findOrCreateLabel(gmail, SEED_LABEL);

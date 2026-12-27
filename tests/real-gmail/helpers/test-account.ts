@@ -12,7 +12,7 @@ import { existsSync, readFileSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import { OAuth2Client } from "google-auth-library";
-import { google, type gmail_v1 } from "googleapis";
+import { gmail as openGmail, type gmail_v1 } from "@googleapis/gmail";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(__dirname, "..", "..", "..");
@@ -91,7 +91,7 @@ export function getGmail(): gmail_v1.Gmail {
     OAUTH_REDIRECT,
   );
   client.setCredentials({ refresh_token: process.env.EXOEMAILTEST_REFRESH_TOKEN! });
-  _gmail = google.gmail({ version: "v1", auth: client });
+  _gmail = openGmail({ version: "v1", auth: client });
   return _gmail;
 }
 

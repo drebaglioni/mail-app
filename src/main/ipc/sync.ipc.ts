@@ -55,7 +55,7 @@ const useFakeData = isTestMode || isDemoMode;
 const activeClients: Map<string, GmailClient> = new Map();
 // Track in-progress OAuth flow so it can be cancelled
 let pendingAddClient: GmailClient | null = null;
-let retryingConnections = false;
+let isConnecting = false;
 
 // Email data saved before optimistic trash deletion, keyed by emailId.
 // Used to restore the email to DB if a queued trash action fails permanently.
@@ -69,48 +69,93 @@ export const getEmailSyncService = () => ({
   syncService: emailSyncService,
 });
 
+function reportSignedOut({ id, email }: AccountRecord): void {
+  log.info(`[Auth] Account ${id} is signed out`);
+  getMainWindow()?.webContents.send("auth:token-expired", {
+    accountId: id,
+    email,
+    source: "gmail",
+  });
+}
+
 /**
- * Retry connecting accounts that failed during init (e.g. app started offline).
- * Checks DB accounts against activeClients to find disconnected ones.
+ * Opens an account's saved sign-in. This takes no network, so that the window
+ * can show the saved mail, and act on it, before Gmail has answered.
  */
-async function retryFailedConnections(): Promise<void> {
-  if (retryingConnections || useFakeData) return;
-  retryingConnections = true;
+async function openAccount(account: AccountRecord): Promise<AccountInfo> {
+  const { id, email } = account;
+  // An account that was just set up is connected already
+  const client = getOnboardingClient(id) ?? activeClients.get(id) ?? new GmailClient(id);
+  clearOnboardingClient(id);
+  activeClients.set(id, client);
 
-  try {
-    const dbAccounts = getAccounts();
-    const disconnected = dbAccounts.filter((a) => !activeClients.has(a.id));
-
-    if (disconnected.length === 0) return;
-
-    log.info(`[Sync] Retrying ${disconnected.length} failed account connection(s)`);
-
-    for (const account of disconnected) {
-      try {
-        const client = new GmailClient(account.id);
-        await client.connect();
-
-        const accountInfo = await emailSyncService.registerAccount(client);
-        activeClients.set(account.id, client);
-        emailSyncService.startSync(account.id);
-
-        log.info(`[Sync] Reconnected account: ${accountInfo.email}`);
-
-        // Notify renderer of the reconnection
-        const window = getMainWindow();
-        if (window) {
-          window.webContents.send("sync:status-change", {
-            accountId: account.id,
-            status: "idle",
-          });
-        }
-      } catch (err) {
-        log.error({ err: err }, `[Sync] Retry failed for account ${account.id}`);
-      }
+  let isConnected = emailSyncService.isAccountRegistered(id);
+  // Without a saved sign-in, connecting would open the browser out of nowhere
+  if (!isConnected && client.hasTokens()) {
+    try {
+      await client.connect();
+      isConnected = true;
+    } catch (err) {
+      log.error({ err }, `[Sync] Failed to open account ${id}`);
     }
-  } finally {
-    retryingConnections = false;
   }
+  if (!isConnected) reportSignedOut(account);
+  return { accountId: id, email, isConnected };
+}
+
+/** Returns whether the account is now being checked for new mail. */
+async function connectAccount(account: AccountRecord): Promise<boolean> {
+  const { id, displayName } = account;
+  const client = activeClients.get(id);
+  if (!client) return false;
+  try {
+    const info = await emailSyncService.registerAccount(client);
+    // Accounts added by older versions have no name saved
+    if (!displayName && info.displayName) {
+      updateAccountDisplayName(id, info.displayName);
+      client.clearAccountInfoCache();
+    }
+    emailSyncService.startSync(id);
+    log.info(`[Sync] Connected account ${id}`);
+    return true;
+  } catch (err) {
+    log.error({ err }, `[Sync] Failed to connect account ${id}`);
+    if (isAuthError(err)) reportSignedOut(account);
+    // Tried again as soon as the monitor finds the network to be back
+    else if (isNetworkError(err)) networkMonitor.setOffline();
+    else setTimeout(connectAccounts, RETRY_CONNECTING_MS);
+    return false;
+  }
+}
+
+const RETRY_CONNECTING_MS = 30_000;
+
+/**
+ * Connects the accounts that aren't yet, and starts what has to wait for that.
+ * Runs when the app starts, and whenever it is back online.
+ */
+async function connectAccounts(): Promise<void> {
+  if (isConnecting || useFakeData) return;
+  const waiting = getAccounts().filter(({ id }) => !emailSyncService.isAccountRegistered(id));
+  isConnecting = true;
+  const connected = await Promise.all(waiting.map(connectAccount));
+  isConnecting = false;
+
+  if (!connected.some(Boolean)) return;
+
+  // Whatever was still to be sent when the app was closed
+  outboxService.processQueue().catch((err) => log.error({ err }, "Unhandled error"));
+  // Calendar sync is time-sensitive, so it doesn't wait like the AI work below
+  calendarSyncService.syncNow();
+  setTimeout(() => {
+    // A first sync queues only the recent emails, once it has sorted them
+    if (emailSyncService.hasFirstSyncPending()) prefetchService.closeStartupCache();
+    else {
+      prefetchService
+        .processAllPending()
+        .catch((err) => log.error({ err }, "[Sync] Error starting prefetch"));
+    }
+  }, 3000);
 }
 
 // Get the main window for sending IPC events
@@ -120,9 +165,9 @@ function getMainWindow(): BrowserWindow | null {
 }
 
 export function registerSyncIpc(): void {
-  // When going online, reconnect failed accounts THEN process queues
+  // When going online, connect accounts that aren't yet, THEN process queues
   networkMonitor.on("online", async () => {
-    await retryFailedConnections();
+    await connectAccounts();
     outboxService.processQueue().catch((err) => log.error({ err }, "Unhandled error"));
     pendingActionsQueue.processQueue().catch((err) => log.error({ err }, "Unhandled error"));
   });
@@ -789,10 +834,7 @@ export function registerSyncIpc(): void {
     }
 
     try {
-      const t1 = performance.now();
       let accounts = getAccounts();
-      log.info(`[PERF] sync:init getAccounts took ${(performance.now() - t1).toFixed(1)}ms`);
-      const connectedAccounts: AccountInfo[] = [];
 
       // If no accounts in database, try to connect with default account
       // This handles the case where user completed OAuth before account saving was implemented
@@ -815,127 +857,12 @@ export function registerSyncIpc(): void {
         }
       }
 
-      log.info(`[Sync] Found ${accounts.length} accounts in database`);
-      for (const account of accounts) {
-        const tAccount = performance.now();
-        log.info(`[PERF] sync:init connecting account ${account.id} START`);
-
-        // Skip accounts already set up by the onboarding flow — they're
-        // registered, synced, and have their sync loop running.
-        if (emailSyncService.isAccountRegistered(account.id)) {
-          const onboardingClient = getOnboardingClient(account.id);
-          if (onboardingClient) {
-            activeClients.set(account.id, onboardingClient);
-            clearOnboardingClient(account.id);
-            connectedAccounts.push({
-              accountId: account.id,
-              email: account.email,
-              isConnected: true,
-            });
-            log.info(
-              `[Sync] Account ${account.id} already registered (onboarding), reusing client`,
-            );
-            continue;
-          }
-          // Onboarding client not found — fall through to create a new client
-          log.info(
-            `[Sync] Account ${account.id} registered but onboarding client missing, creating new client`,
-          );
-        }
-
-        try {
-          // Create client for existing account
-          const client = new GmailClient(account.id);
-          const tConnect = performance.now();
-          await client.connect();
-          log.info(
-            `[PERF] sync:init client.connect took ${(performance.now() - tConnect).toFixed(1)}ms`,
-          );
-
-          // Register and start syncing
-          const tRegister = performance.now();
-          const accountInfo = await emailSyncService.registerAccount(client);
-          log.info(
-            `[PERF] sync:init registerAccount took ${(performance.now() - tRegister).toFixed(1)}ms`,
-          );
-          activeClients.set(account.id, client);
-
-          // Backfill display name for existing accounts that don't have one
-          if (!account.displayName && accountInfo.displayName) {
-            updateAccountDisplayName(account.id, accountInfo.displayName);
-            client.clearAccountInfoCache();
-            log.info(
-              `[Sync] Backfilled display name for ${account.email}: ${accountInfo.displayName}`,
-            );
-          }
-
-          const tStartSync = performance.now();
-          emailSyncService.startSync(account.id);
-          log.info(
-            `[PERF] sync:init startSync took ${(performance.now() - tStartSync).toFixed(1)}ms`,
-          );
-
-          connectedAccounts.push(accountInfo);
-          log.info(
-            `[PERF] sync:init account ${account.id} total ${(performance.now() - tAccount).toFixed(1)}ms`,
-          );
-        } catch (err) {
-          log.error({ err: err }, `[Sync] Failed to connect account ${account.id}`);
-
-          // Still store the client reference so reauth can use it
-          const client = new GmailClient(account.id);
-          activeClients.set(account.id, client);
-
-          connectedAccounts.push({
-            accountId: account.id,
-            email: account.email,
-            isConnected: false,
-          });
-
-          // If this is an auth error, notify the renderer after init completes
-          if (isAuthError(err)) {
-            // Defer to after the response is sent so the renderer has set up listeners
-            setTimeout(() => {
-              const win = getMainWindow();
-              if (win) {
-                log.info(`[Auth] Sending startup token-expired for ${account.email}`);
-                win.webContents.send("auth:token-expired", {
-                  accountId: account.id,
-                  email: account.email,
-                  source: "gmail",
-                });
-              }
-            }, 1000);
-          }
-        }
-      }
-
-      // After all accounts are connected, start background processing
-      if (connectedAccounts.some((a) => a.isConnected)) {
-        // Delay 3 seconds to let the UI fully load first
-        // Skip if any account is doing a first-time sync — fullSync with
-        // runTriage will handle queueing only the recent emails after triage.
-        // Calendar sync is time-sensitive — run immediately, not after the 3s delay
-        calendarSyncService.syncNow();
-
-        setTimeout(async () => {
-          if (emailSyncService.hasFirstSyncPending()) {
-            log.info("[Prefetch] Skipping processAllPending — first-time sync in progress");
-            prefetchService.closeStartupCache();
-          } else {
-            log.info("[PERF] prefetch starting (3s after sync:init)");
-            await prefetchService.processAllPending().catch((error) => {
-              log.error({ err: error }, "[Sync] Error starting prefetch");
-            });
-          }
-        }, 3000);
-
-        // Process any queued outbox messages from previous session
-        outboxService.processQueue().catch((err) => log.error({ err }, "Unhandled error"));
-      }
+      const opened = await Promise.all(accounts.map(openAccount));
+      // Not waited for: the window shows the saved mail as soon as this returns
+      connectAccounts().catch((err) => log.error({ err }, "[Sync] Failed to connect"));
 
       log.info(`[PERF] sync:init END total ${(performance.now() - t0).toFixed(1)}ms`);
-      return { success: true, data: connectedAccounts };
+      return { success: true, data: opened };
     } catch (error) {
       log.info(`[PERF] sync:init ERROR ${(performance.now() - t0).toFixed(1)}ms`);
       return {

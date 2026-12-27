@@ -19,7 +19,7 @@ import type {
   AutomatedCategory,
   AutomatedFilter,
 } from "../../shared/types";
-import { ALL_ACCOUNTS, KEEP_BY_DEFAULT_CATEGORIES } from "../../shared/types";
+import { ALL_ACCOUNTS, InboxDesignSchema, KEEP_BY_DEFAULT_CATEGORIES } from "../../shared/types";
 import { senderBucket } from "../../shared/sender-bucket";
 import { threadMatchesSplit as threadMatchesSplitShared } from "../utils/split-conditions";
 import { buildInbox, type MailGroupId } from "../inbox/inbox-model";
@@ -591,6 +591,9 @@ type ArchiveKeepMutation = {
 
 const archiveKeepMutations = new Map<string, ArchiveKeepMutation>();
 
+// Part of the page's address, so the first frame is drawn right: see src/main/window.ts
+const firstLook = new URLSearchParams(globalThis.location?.search);
+
 export const useAppStore = create<AppState>((set, get) => ({
   emails: [],
   selectedEmailId: null,
@@ -670,11 +673,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   // Theme state
   themePreference: "system",
-  resolvedTheme: "light",
+  resolvedTheme: firstLook.get("theme") === "dark" ? "dark" : "light",
 
   // Inbox density state
   inboxDensity: "default",
-  inboxDesign: null,
+  inboxDesign: InboxDesignSchema.safeParse(firstLook.get("design")).data ?? null,
   openMailGroup: null,
   showMoveMenu: false,
 
@@ -1555,7 +1558,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((state) => {
       const newSet = new Set(state.expiredAccountIds);
       newSet.add(accountId);
-      return { expiredAccountIds: newSet };
+      return {
+        expiredAccountIds: newSet,
+        accounts: state.accounts.map((account) =>
+          account.id === accountId ? { ...account, isConnected: false } : account,
+        ),
+      };
     }),
   removeExpiredAccount: (accountId) =>
     set((state) => {

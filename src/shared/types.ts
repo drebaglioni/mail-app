@@ -912,7 +912,6 @@ export type AutomatedFilter =
 // IPC channel types
 export type IpcChannels = {
   // Gmail operations
-  "gmail:fetch-unread": { maxResults?: number; accountId?: string };
   "gmail:create-draft": {
     emailId: string;
     body: string;

@@ -6,6 +6,8 @@ const log = createLogger("network");
 
 type NetworkEvent = "online" | "offline";
 
+const RECHECK_MS = 30_000;
+
 class NetworkMonitor extends EventEmitter {
   private _isOnline: boolean = true;
   private initialized: boolean = false;
@@ -75,6 +77,9 @@ class NetworkMonitor extends EventEmitter {
       this._isOnline = false;
       log.info("[NetworkMonitor] Forced offline due to network error");
       this.emit("offline");
+      // It may have been one lost connection. If the computer never went
+      // offline, nothing else would tell that it is back.
+      setTimeout(() => this.checkStatus(), RECHECK_MS);
     }
   }
 

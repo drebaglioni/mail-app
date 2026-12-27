@@ -160,19 +160,20 @@ export function InboxList({ isHidden }: { isHidden: boolean }) {
   const localDrafts = useAppStore((s) => s.localDrafts);
   const showsInbox = inbox.activeTabId === INBOX_TAB_ID && !isPlainList(splitId);
 
-  const items = useDeferredValue(
-    useMemo(
-      () =>
-        showsInbox
-          ? inboxItems(
-              inbox,
-              localDrafts.filter((draft) => !accountId || draft.accountId === accountId),
-              openGroup,
-            )
-          : listed.map((thread): Item => ({ kind: "thread", thread })),
-      [showsInbox, inbox, localDrafts, accountId, openGroup, listed],
-    ),
+  const latest = useMemo(
+    () =>
+      showsInbox
+        ? inboxItems(
+            inbox,
+            localDrafts.filter((draft) => !accountId || draft.accountId === accountId),
+            openGroup,
+          )
+        : listed.map((thread): Item => ({ kind: "thread", thread })),
+    [showsInbox, inbox, localDrafts, accountId, openGroup, listed],
   );
+  // Drawn after the email that was opened, unless nothing is on screen yet
+  const deferred = useDeferredValue(latest);
+  const items = deferred.length > 0 ? deferred : latest;
 
   return (
     <Rows

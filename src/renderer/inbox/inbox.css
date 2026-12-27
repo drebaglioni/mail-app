@@ -536,6 +536,15 @@ article[data-designed="true"] b {
   color: var(--soft);
   font-size: 13px;
 }
+/* Most waits are over before the word could be read */
+.inbox-late {
+  animation: inbox-late 0s 300ms backwards;
+}
+@keyframes inbox-late {
+  from {
+    visibility: hidden;
+  }
+}
 .inbox-section[aria-busy="true"] .inbox-writing {
   opacity: 0.4;
 }

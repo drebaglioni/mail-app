@@ -1,14 +1,9 @@
-import {
-  BrowserWindow,
-  shell,
-  nativeTheme,
-  app,
-  type BrowserWindowConstructorOptions,
-} from "electron";
+import { BrowserWindow, shell, nativeTheme, app } from "electron";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import { is } from "@electron-toolkit/utils";
 import { getConfig, windowButtonPosition } from "./ipc/settings.ipc";
+import type { InboxDesign } from "../shared/types";
 
 // __dirname is undefined in ESM. After the @anthropic-ai/claude-agent-sdk
 // 0.3.x upgrade, electron-vite emits the main bundle as ESM, so we resolve
@@ -27,29 +22,30 @@ let mainWindow: BrowserWindow | null = null;
 // Check if running in test/headless mode
 const isTestMode = process.env.NODE_ENV === "test" || process.env.EXO_HEADLESS === "true";
 
-// The color comes from the saved theme, to prevent a flash on launch. It must
-// match --exo-bg-app in src/renderer/styles/index.css, and --bg in
-// src/renderer/inbox/theme.css for the new look.
-function getLookOptions(): Pick<
-  BrowserWindowConstructorOptions,
-  "backgroundColor" | "trafficLightPosition"
-> {
+interface FirstLook {
+  design: InboxDesign;
+  theme: "light" | "dark";
+}
+
+function getFirstLook(): FirstLook {
   try {
-    const config = getConfig();
-    const theme = config.theme || "system";
-    const isDark = theme === "dark" || (theme === "system" && nativeTheme.shouldUseDarkColors);
-    const [light, dark] =
-      config.inboxDesign === "classic" ? ["#f3eee6", "#030303"] : ["#ffffff", "#1b1b1b"];
-    return {
-      backgroundColor: isDark ? dark : light,
-      trafficLightPosition: windowButtonPosition(config),
-    };
+    const { theme, inboxDesign } = getConfig();
+    const isDark = theme === "dark" || (theme !== "light" && nativeTheme.shouldUseDarkColors);
+    return { design: inboxDesign ?? "new", theme: isDark ? "dark" : "light" };
   } catch {
-    return { backgroundColor: "#ffffff" };
+    return { design: "new", theme: "light" };
   }
 }
 
+// Shown until the page has drawn itself. Must match --exo-bg-app in
+// src/renderer/styles/index.css, and --bg in src/renderer/inbox/theme.css.
+const BACKGROUND = {
+  classic: { light: "#f3eee6", dark: "#030303" },
+  new: { light: "#ffffff", dark: "#1b1b1b" },
+};
+
 export function createWindow(): BrowserWindow {
+  const look = getFirstLook();
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
@@ -58,7 +54,8 @@ export function createWindow(): BrowserWindow {
     show: false,
     autoHideMenuBar: true,
     titleBarStyle: "hiddenInset",
-    ...getLookOptions(),
+    backgroundColor: BACKGROUND[look.design][look.theme],
+    trafficLightPosition: windowButtonPosition({ inboxDesign: look.design }),
     // On macOS, keep the bundle icon for Dock/Cmd+Tab instead of overriding it at runtime.
     ...(process.platform !== "darwin" ? { icon: getIconPath() } : {}),
     // Prevent Chromium from throttling timers in hidden windows during tests.
@@ -110,11 +107,15 @@ export function createWindow(): BrowserWindow {
     if (event.url !== mainWindow?.webContents.getURL()) event.preventDefault();
   });
 
+  // The page gets the look along with its address, since asking for it would
+  // take until after the first frame.
   // HMR for renderer base on electron-vite cli
   if (is.dev && process.env["ELECTRON_RENDERER_URL"]) {
-    mainWindow.loadURL(process.env["ELECTRON_RENDERER_URL"]);
+    const url = new URL(process.env["ELECTRON_RENDERER_URL"]);
+    url.search = new URLSearchParams({ ...look }).toString();
+    mainWindow.loadURL(url.href);
   } else {
-    mainWindow.loadFile(join(__dirname, "../renderer/index.html"));
+    mainWindow.loadFile(join(__dirname, "../renderer/index.html"), { query: { ...look } });
   }
 
   return mainWindow;

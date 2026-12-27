@@ -11,8 +11,9 @@ import {
   deleteDraft,
   saveDraft,
 } from "../db";
-import { getClient } from "../ipc/gmail.ipc";
+import { getEmailSyncService } from "../ipc/sync.ipc";
 import { getConfig } from "../ipc/settings.ipc";
+import type { GmailClient } from "./gmail-client";
 import { createLogger } from "./logger";
 
 const log = createLogger("gmail-draft-sync");
@@ -20,6 +21,12 @@ const log = createLogger("gmail-draft-sync");
 const isTestMode = process.env.EXO_TEST_MODE === "true";
 const isDemoMode = process.env.EXO_DEMO_MODE === "true";
 const useFakeData = isTestMode || isDemoMode;
+
+function getClient(accountId: string): GmailClient {
+  const client = getEmailSyncService().getClientForAccount(accountId);
+  if (!client) throw new Error("Account not connected");
+  return client;
+}
 
 /**
  * Create (or replace) a Gmail draft for the given email.
@@ -55,7 +62,7 @@ export async function syncDraftToGmail(
     }
 
     const accountId = email.accountId || "default";
-    const client = await getClient(accountId);
+    const client = getClient(accountId);
 
     // Delete old Gmail draft if caller provided the ID (best-effort).
     // Do NOT fall back to email.draft?.gmailDraftId — a concurrent sync
@@ -175,7 +182,7 @@ export async function deleteGmailDraftById(accountId: string, gmailDraftId: stri
   if (useFakeData) return;
 
   try {
-    const client = await getClient(accountId || "default");
+    const client = getClient(accountId || "default");
     await client.deleteDraft(gmailDraftId);
     log.info(`[GmailDraftSync] Deleted Gmail draft ${gmailDraftId}`);
   } catch (err) {

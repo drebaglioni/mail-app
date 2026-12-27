@@ -46,6 +46,7 @@ import { ExtensionsTab } from "./ExtensionsTab";
 
 interface SettingsPanelProps {
   onClose: () => void;
+  onSignIn: (accountId: string) => void;
   initialTab?: SettingsTab;
 }
 
@@ -133,7 +134,7 @@ function shareUsage(enabled: boolean) {
   });
 }
 
-export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
+export function SettingsPanel({ onClose, onSignIn, initialTab }: SettingsPanelProps) {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab ?? "general");
   const [showsAdvanced, setShowsAdvanced] = useState(false);
@@ -1039,6 +1040,7 @@ export function SettingsPanel({ onClose, initialTab }: SettingsPanelProps) {
             adding={isAddingAccount ? addAccountPhase : null}
             error={accountError}
             onAdd={handleAddAccount}
+            onSignIn={onSignIn}
             onMakePrimary={handleSetPrimary}
             onRemove={handleRemoveAccount}
           />

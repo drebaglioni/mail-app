@@ -1,19 +1,12 @@
+const LOST_CONNECTION =
+  /ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|ECONNRESET|ENETUNREACH|ENETDOWN|EHOSTUNREACH|socket hang up|network/;
+
 /**
  * Detect transient network errors that should trigger retry/queuing
  * rather than permanent failure.
  */
 export function isNetworkError(error: unknown): boolean {
-  const msg = error instanceof Error ? error.message : String(error);
-  return (
-    msg.includes("ENOTFOUND") ||
-    msg.includes("ETIMEDOUT") ||
-    msg.includes("ECONNREFUSED") ||
-    msg.includes("ECONNRESET") ||
-    msg.includes("socket hang up") ||
-    msg.includes("network") ||
-    (error as Record<string, unknown>)?.code === "ENOTFOUND" ||
-    (error as Record<string, unknown>)?.code === "ETIMEDOUT" ||
-    (error as Record<string, unknown>)?.code === "ECONNREFUSED" ||
-    (error as Record<string, unknown>)?.code === "ECONNRESET"
-  );
+  const message = error instanceof Error ? error.message : String(error);
+  const code = typeof error === "object" && error && "code" in error ? String(error.code) : "";
+  return LOST_CONNECTION.test(message) || LOST_CONNECTION.test(code);
 }
