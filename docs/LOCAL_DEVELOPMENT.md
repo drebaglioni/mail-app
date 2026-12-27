@@ -72,7 +72,7 @@ money (~cents per run). Never CI.
 
 | Command | What it does |
 |---|---|
-| `npm run pre-pr` | Run before opening a PR. Full eval suite + agentic verification of the diff + optional real-Gmail. Aggregates results into `.pre-pr-report.md` and injects them into the PR body. ~15 min. |
+| `npm run pre-pr` | Optional, for risky changes. Full eval suite + agentic verification of the diff + optional real-Gmail. Aggregates results into `.pre-pr-report.md` and injects them into the PR body. ~15 min. |
 | `npm run pre-pr -- --quick` | Same but only evals affected by the diff. Agentic-verify still runs. Skips real-gmail. ~3-5 min. |
 | `npm run pre-pr -- --full-sync` | Default + the real-Gmail full-sync test. Run when touching sync / OAuth / PrefetchService. |
 | `npm run pre-pr -- --no-inject` | Run everything but don't touch the PR body. Useful for dry-runs. |
@@ -222,10 +222,10 @@ Output goes to `scripts/.agentic-runs/<timestamp>-<mode>.{log,md,json}`.
 The agent is sandboxed: only the chrome-devtools MCP is exposed, no
 file or shell access.
 
-## Pre-PR gate
+## Pre-PR report (optional)
 
-`npm run pre-pr` is the local gate that lives between you and merge.
-It runs every LLM-dependent check and injects a marker block into the
+`npm run pre-pr` is an optional check for risky changes (prompts, sync,
+OAuth). It doesn't block merging. It runs every LLM-dependent check and injects a marker block into the
 PR body via `gh pr edit`:
 
 ```html
@@ -234,25 +234,13 @@ PR body via `gh pr edit`:
 <!-- PRE-PR-REPORT-END -->
 ```
 
-The CI job `verify-prepr-report` checks the marker:
-- Marker absent → fail (run pre-pr at least once on the PR).
-- `mode=quick` → fail (final report must be from a full run; quick
-  skips real-Gmail).
-- Verdict != PASS → fail.
-- Otherwise → pass.
-
-The marker `SHA=` is informational only — it's NOT gated against HEAD.
-One passing full run per PR is sufficient; iterate freely with
-`--quick` and switch to full before requesting review or merging.
-
 In addition to the body marker, `pre-pr` upserts a single PR comment
 identified by `<!-- AGENTIC-VERIFY-COMMENT -->`. The comment carries
 the phase table at the top and the full agentic-verify markdown
 report inside a `<details>` block, so reviewers can see the verdict
 without expanding and read the whole transcript when they want to.
 Repeated runs PATCH the same comment in place — the thread stays
-clean. Use `--no-comment` to skip it (the body marker / CI gate is
-unaffected).
+clean. Use `--no-comment` to skip it (the body marker is unaffected).
 
 No Anthropic key, no Gmail token, no third-party API key ever lives
 in CI.
