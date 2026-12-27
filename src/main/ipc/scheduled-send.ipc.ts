@@ -8,10 +8,11 @@ import {
   updateScheduledMessageTime,
   deleteScheduledMessage,
   getScheduledMessageStats,
-  getEmailsByThread,
   type ScheduledMessageRow,
 } from "../db";
 import { scheduledSendService } from "../services/scheduled-send-service";
+import { toOutboxMessage } from "../services/outbox-message";
+import { handleToTheEnd } from "../services/unfinished-work";
 import { getEmailSyncService } from "./sync.ipc";
 import type {
   IpcResponse,
@@ -19,7 +20,6 @@ import type {
   ScheduledMessageStats,
   SendMessageOptions,
 } from "../../shared/types";
-import { formatAddressesWithNames, extractThreadNames } from "../utils/address-formatting";
 import { createLogger } from "../services/logger";
 
 const log = createLogger("scheduled-send-ipc");
@@ -53,7 +53,7 @@ function rowToScheduledMessage(row: ScheduledMessageRow): ScheduledMessage {
 
 export function registerScheduledSendIpc(): void {
   // Schedule a message for later sending
-  ipcMain.handle(
+  handleToTheEnd(
     "scheduled-send:create",
     async (
       _,
@@ -86,33 +86,12 @@ export function registerScheduledSendIpc(): void {
       }
 
       try {
-        // Augment recipientNames from thread context and format addresses
-        let recipientNames = options.recipientNames;
-        if (options.threadId) {
-          const threadEmails = getEmailsByThread(options.threadId, options.accountId);
-          const threadNames = extractThreadNames(threadEmails);
-          recipientNames = { ...threadNames, ...recipientNames };
-        }
-
         const id = randomUUID();
-        const now = Date.now();
-
         insertScheduledMessage({
+          ...(await toOutboxMessage(options)),
           id,
-          accountId: options.accountId,
-          type: options.threadId ? "reply" : "send",
-          threadId: options.threadId,
-          from: options.from,
-          to: formatAddressesWithNames(options.to, recipientNames),
-          cc: options.cc ? formatAddressesWithNames(options.cc, recipientNames) : undefined,
-          bcc: options.bcc ? formatAddressesWithNames(options.bcc, recipientNames) : undefined,
-          subject: options.subject,
-          bodyHtml: options.bodyHtml || "",
-          bodyText: options.bodyText,
-          inReplyTo: options.inReplyTo,
-          references: options.references,
           scheduledAt: options.scheduledAt,
-          createdAt: now,
+          createdAt: Date.now(),
         });
 
         log.info(
@@ -183,6 +162,7 @@ export function registerScheduledSendIpc(): void {
               threadId: row.threadId || undefined,
               inReplyTo: row.inReplyTo || undefined,
               references: row.references || undefined,
+              attachments: row.attachments,
             });
             draftId = draft.id;
             log.info(`[ScheduledSend] Created Gmail draft ${draftId} from cancelled message ${id}`);
@@ -280,19 +260,6 @@ export function registerScheduledSendIpc(): void {
       }
     },
   );
-
-  // Wire up service events to broadcast to renderer
-  scheduledSendService.on("sent", (data) => {
-    for (const win of BrowserWindow.getAllWindows()) {
-      win.webContents.send("scheduled-send:sent", data);
-    }
-  });
-
-  scheduledSendService.on("failed", (data) => {
-    for (const win of BrowserWindow.getAllWindows()) {
-      win.webContents.send("scheduled-send:failed", data);
-    }
-  });
 
   scheduledSendService.on("statsChanged", (stats) => {
     for (const win of BrowserWindow.getAllWindows()) {

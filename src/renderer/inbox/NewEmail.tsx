@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ComposeEditor } from "../components/ComposeEditor";
+import { useBeforeClosing } from "../hooks/useBeforeClosing";
 import { useComposeForm } from "../hooks/useComposeForm";
 import { trackEvent } from "../services/posthog";
 import { useAppStore, type RestoredDraft } from "../store";
@@ -80,6 +81,11 @@ export function NewEmail({
     trackEvent("email_sent", { type: "new", has_attachments: hasAttachments });
     finish();
   }, [form, finish]);
+
+  useBeforeClosing(() => {
+    // Otherwise it is on its way
+    if (!form.isSending) keep();
+  });
 
   const latest = useRef({ send, keep });
   latest.current = { send, keep };

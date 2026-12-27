@@ -1,4 +1,5 @@
 import { useEffect, useRef, useCallback } from "react";
+import { useBeforeClosing } from "../hooks/useBeforeClosing";
 import { useAppStore, type UndoActionItem } from "../store";
 
 // Map of item ID -> cancel function for keyboard shortcut access
@@ -216,6 +217,7 @@ function UndoActionToastItem({ item }: { item: UndoActionItem }) {
     });
     if (!removed) removeUndoAction(item.id);
   }, [item, removeUndoAction]);
+  useBeforeClosing(() => void doExecute());
 
   const handleUndo = useCallback(() => {
     if (executedRef.current) return;

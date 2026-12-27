@@ -15,6 +15,7 @@ import { getEmailSyncService } from "../ipc/sync.ipc";
 import { getConfig } from "../ipc/settings.ipc";
 import type { GmailClient } from "./gmail-client";
 import { createLogger } from "./logger";
+import { finishBeforeQuitting } from "./unfinished-work";
 
 const log = createLogger("gmail-draft-sync");
 
@@ -165,9 +166,8 @@ export function saveDraftAndSync(
   const syncComposeMode = composeMode ?? savedDraft?.composeMode;
   const syncTo = to ?? savedDraft?.to;
 
-  // Fire-and-forget Gmail sync
-  syncDraftToGmail(emailId, body, syncCc, syncBcc, oldGmailDraftId, syncComposeMode, syncTo).catch(
-    () => {},
+  void finishBeforeQuitting(
+    syncDraftToGmail(emailId, body, syncCc, syncBcc, oldGmailDraftId, syncComposeMode, syncTo),
   );
 }
 

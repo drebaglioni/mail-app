@@ -1,7 +1,7 @@
 import { EventEmitter } from "events";
 import { app } from "electron";
 import { autoUpdater, type UpdateInfo } from "electron-updater";
-import { closeDatabase } from "../db";
+import { checkpointWal } from "../db";
 import { createLogger } from "./logger";
 
 const log = createLogger("auto-updater");
@@ -203,9 +203,9 @@ class AutoUpdateService extends EventEmitter {
     if (!this.updatesEnabled()) {
       return;
     }
-    // Flush WAL and close DB before quitting — quitAndInstall can
-    // force-kill the process, bypassing the before-quit handler.
-    closeDatabase();
+    // Flush WAL before quitting, because quitAndInstall can force-kill the
+    // process. The windows still save what was being written as they close.
+    checkpointWal();
     autoUpdater.quitAndInstall();
   }
 

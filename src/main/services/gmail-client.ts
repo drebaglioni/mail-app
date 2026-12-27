@@ -270,6 +270,10 @@ export class GmailClient {
     return BUNDLED_CREDENTIALS !== null || existsSync(getCredentialsFile());
   }
 
+  get isConnected(): boolean {
+    return this.gmail !== null;
+  }
+
   hasTokens(): boolean {
     return existsSync(getTokensFile(this.accountId));
   }

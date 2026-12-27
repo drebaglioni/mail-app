@@ -1190,13 +1190,6 @@ export default function App() {
     window.api.scheduledSend.onStatsChanged((stats: { scheduled: number; total: number }) => {
       setScheduledMessageStats(stats);
     });
-    window.api.scheduledSend.onSent((data: { id: string }) => {
-      console.log(`[ScheduledSend] Message sent: ${data.id}`);
-    });
-    window.api.scheduledSend.onFailed((data: { id: string; error: string }) => {
-      console.log(`[ScheduledSend] Message failed: ${data.id} - ${data.error}`);
-      setError(`Scheduled message failed: ${data.error}`);
-    });
 
     // Cleanup listeners and pending buffer flushes on unmount
     return () => {

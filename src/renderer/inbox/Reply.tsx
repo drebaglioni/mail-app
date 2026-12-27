@@ -15,6 +15,7 @@ import { draftBodyToHtml } from "../../shared/draft-utils";
 import type { AttachmentMeta, IpcResponse, ReplyInfo } from "../../shared/types";
 import { useAppStore, type ComposeState, type RestoredDraft } from "../store";
 import { ComposeEditor } from "../components/ComposeEditor";
+import { useBeforeClosing } from "../hooks/useBeforeClosing";
 import { useComposeForm } from "../hooks/useComposeForm";
 import { isInputFocused } from "../hooks/useKeyboardShortcuts";
 import { useNotice } from "./notice";
@@ -149,18 +150,19 @@ export function Reply({
     cc: withNames(form.cc),
     bcc: withNames(form.bcc),
   };
-  const leaving = useRef({ written, onKeep });
-  leaving.current = { written, onKeep };
   const started = useRef(inOneLine(form.bodyText));
-  useEffect(
-    () => () => {
-      const { written, onKeep } = leaving.current;
-      const text = inOneLine(written.bodyText);
-      if (isFinished.current || !text || text === started.current) return;
-      onKeep(written);
-    },
-    [],
-  );
+  const keep = () => {
+    const text = inOneLine(written.bodyText);
+    if (isFinished.current || !text || text === started.current) return;
+    onKeep(written);
+  };
+  const leaving = useRef(keep);
+  leaving.current = keep;
+  useEffect(() => () => leaving.current(), []);
+  useBeforeClosing(() => {
+    // Otherwise it is on its way
+    if (!form.isSending) keep();
+  });
 
   const finish = (then: () => void) => {
     isFinished.current = true;

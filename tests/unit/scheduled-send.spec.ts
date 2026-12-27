@@ -292,8 +292,6 @@ test.describe("Scheduled Send - Schema Validation", () => {
     expect(ipcCode).toContain('"scheduled-send:stats"');
 
     // Verify event broadcasting
-    expect(ipcCode).toContain('"scheduled-send:sent"');
-    expect(ipcCode).toContain('"scheduled-send:failed"');
     expect(ipcCode).toContain('"scheduled-send:stats-changed"');
   });
 
@@ -310,8 +308,6 @@ test.describe("Scheduled Send - Schema Validation", () => {
     expect(preloadCode).toContain('"scheduled-send:stats"');
 
     // Verify event listeners
-    expect(preloadCode).toContain("onSent");
-    expect(preloadCode).toContain("onFailed");
     expect(preloadCode).toContain("onStatsChanged");
     expect(preloadCode).toContain("removeAllListeners");
   });
@@ -321,7 +317,6 @@ test.describe("Scheduled Send - Schema Validation", () => {
 
     expect(mainCode).toContain("import { scheduledSendService }");
     expect(mainCode).toContain("import { registerScheduledSendIpc }");
-    expect(mainCode).toContain("scheduledSendService.setClientResolver");
     expect(mainCode).toContain("scheduledSendService.start()");
     expect(mainCode).toContain("registerScheduledSendIpc()");
   });
@@ -338,8 +333,6 @@ test.describe("Scheduled Send - Schema Validation", () => {
     const appCode = readFileSync(path.join(srcDir, "renderer/App.tsx"), "utf-8");
 
     expect(appCode).toContain("scheduledSend.onStatsChanged");
-    expect(appCode).toContain("scheduledSend.onSent");
-    expect(appCode).toContain("scheduledSend.onFailed");
     expect(appCode).toContain("scheduledSend.removeAllListeners");
     expect(appCode).toContain("scheduledSend.stats()");
     expect(appCode).toContain("scheduled");

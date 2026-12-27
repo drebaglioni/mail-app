@@ -17,10 +17,10 @@ import {
   getSendAsAliasFetchedAt,
   upsertSendAsAliases,
 } from "../db";
-import { networkMonitor } from "../services/network-monitor";
 import { outboxService } from "../services/outbox-service";
+import { toOutboxMessage } from "../services/outbox-message";
+import { finishBeforeQuitting, handleToTheEnd } from "../services/unfinished-work";
 import { prefetchService } from "../services/prefetch-service";
-import { isNetworkError } from "../services/network-errors";
 import { learnFromDraftEdit } from "../services/draft-edit-learner";
 import type {
   IpcResponse,
@@ -32,7 +32,6 @@ import type {
   SendMessageResult,
   SendAsAlias,
 } from "../../shared/types";
-import { formatAddressesWithNames, extractThreadNames } from "../utils/address-formatting";
 import { createLogger } from "../services/logger";
 
 const log = createLogger("compose-ipc");
@@ -40,37 +39,6 @@ const log = createLogger("compose-ipc");
 const isTestMode = process.env.EXO_TEST_MODE === "true";
 const isDemoMode = process.env.EXO_DEMO_MODE === "true";
 const useFakeData = isTestMode || isDemoMode;
-
-/**
- * Queue a message to the outbox for offline sending
- */
-function queueToOutbox(options: SendMessageOptions & { accountId: string }): SendMessageResult {
-  // Pre-format addresses with display names so they're stored correctly
-  const formattedTo = formatAddressesWithNames(options.to, options.recipientNames);
-  const formattedCc = options.cc
-    ? formatAddressesWithNames(options.cc, options.recipientNames)
-    : undefined;
-  const formattedBcc = options.bcc
-    ? formatAddressesWithNames(options.bcc, options.recipientNames)
-    : undefined;
-
-  const id = outboxService.queue({
-    accountId: options.accountId,
-    type: options.threadId ? "reply" : "send",
-    threadId: options.threadId,
-    from: options.from,
-    to: formattedTo,
-    cc: formattedCc,
-    bcc: formattedBcc,
-    subject: options.subject,
-    bodyHtml: options.bodyHtml || "",
-    bodyText: options.bodyText,
-    inReplyTo: options.inReplyTo,
-    references: options.references,
-    attachments: options.attachments,
-  });
-  return { id, threadId: options.threadId || "", queued: true };
-}
 
 /**
  * Escape HTML entities for safe display
@@ -291,10 +259,10 @@ function notifyDraftEditLearned(payload: {
 
 export function registerComposeIpc(): void {
   // Send a new message
-  ipcMain.handle(
+  handleToTheEnd(
     "compose:send",
     async (
-      _,
+      event,
       options: SendMessageOptions & { accountId: string },
     ): Promise<IpcResponse<SendMessageResult>> => {
       if (useFakeData) {
@@ -330,40 +298,30 @@ export function registerComposeIpc(): void {
         };
       }
 
-      // Augment recipientNames from thread context so MIME addresses include display names.
-      // Build a new options object to avoid mutating the IPC argument.
-      if (options.threadId) {
-        const threadEmails = getEmailsByThread(options.threadId, options.accountId);
-        const threadNames = extractThreadNames(threadEmails);
-        // Merge: renderer-provided names take priority over thread-derived names
-        options = { ...options, recipientNames: { ...threadNames, ...options.recipientNames } };
-      }
-
-      // If we know we're offline, queue immediately
-      if (!networkMonitor.isOnline) {
-        log.info("[Compose] Offline, queueing message to outbox");
-        const result = queueToOutbox(options);
-        return { success: true, data: result };
-      }
-
       try {
-        const syncService = getEmailSyncService();
-        const client = syncService.getClientForAccount(options.accountId);
-        if (!client) {
-          // No client - queue to outbox, will be sent when client is available
-          log.info("[Compose] No client available, queueing to outbox");
-          const result = queueToOutbox(options);
-          return { success: true, data: result };
+        const item = outboxService.add(await toOutboxMessage(options));
+        const sent = await outboxService.send(item).catch((error: unknown) => {
+          // The window shows why and lets the user edit it. If the window is
+          // gone, the email stays in the list of what isn't sent.
+          if (!event.sender.isDestroyed()) outboxService.remove(item.id);
+          throw error;
+        });
+        if (!sent) {
+          const { id, threadId = "" } = item;
+          return { success: true, data: { id, threadId, queued: true } };
         }
-
-        const result = await client.sendMessage(options);
 
         // After sending a reply, mark the thread as read and re-queue analysis
         // Skip for forwards — forwarding doesn't mean the user addressed the original conversation
         if (options.threadId && !options.isForward) {
           triggerThreadReanalysis(options.threadId, options.accountId);
           // Fire-and-forget: mark thread read so Gmail shows it as read
-          markThreadAsReadAfterSend(client, options.threadId, options.accountId);
+          const client = getEmailSyncService().getClientForAccount(options.accountId);
+          if (client) {
+            void finishBeforeQuitting(
+              markThreadAsReadAfterSend(client, options.threadId, options.accountId),
+            );
+          }
           // Fire-and-forget: learn from draft edits (compare AI draft vs what was sent)
           learnFromDraftEdit({
             threadId: options.threadId,
@@ -388,17 +346,8 @@ export function registerComposeIpc(): void {
             });
         }
 
-        return { success: true, data: { ...result, queued: false } };
+        return { success: true, data: { ...sent, queued: false } };
       } catch (error) {
-        // If network error, auto-queue instead of failing
-        if (isNetworkError(error)) {
-          log.info("[Compose] Network error during send, queueing to outbox");
-          networkMonitor.setOffline(); // Update state since we now know
-          const result = queueToOutbox(options);
-          return { success: true, data: result };
-        }
-
-        // Non-network error (auth, invalid recipient) - return error
         return {
           success: false,
           error: error instanceof Error ? error.message : "Failed to send message",

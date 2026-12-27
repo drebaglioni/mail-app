@@ -852,23 +852,6 @@ const api = {
     stats: (accountId?: string): Promise<unknown> =>
       ipcRenderer.invoke("scheduled-send:stats", { accountId }),
 
-    onSent: (
-      callback: (data: { id: string; gmailId?: string; threadId?: string }) => void,
-    ): void => {
-      ipcRenderer.on(
-        "scheduled-send:sent",
-        (_: Electron.IpcRendererEvent, data: { id: string; gmailId?: string; threadId?: string }) =>
-          callback(data),
-      );
-    },
-
-    onFailed: (callback: (data: { id: string; error: string }) => void): void => {
-      ipcRenderer.on(
-        "scheduled-send:failed",
-        (_: Electron.IpcRendererEvent, data: { id: string; error: string }) => callback(data),
-      );
-    },
-
     onStatsChanged: (callback: (stats: { scheduled: number; total: number }) => void): void => {
       ipcRenderer.on(
         "scheduled-send:stats-changed",
@@ -878,8 +861,6 @@ const api = {
     },
 
     removeAllListeners: (): void => {
-      ipcRenderer.removeAllListeners("scheduled-send:sent");
-      ipcRenderer.removeAllListeners("scheduled-send:failed");
       ipcRenderer.removeAllListeners("scheduled-send:stats-changed");
     },
   },
@@ -1105,18 +1086,10 @@ const api = {
         ) => callback(data),
       );
     },
-    onAuthRequired: (callback: (data: { accountId: string; itemId: string }) => void): void => {
-      ipcRenderer.on(
-        "outbox:auth-required",
-        (_: Electron.IpcRendererEvent, data: { accountId: string; itemId: string }) =>
-          callback(data),
-      );
-    },
     removeAllListeners: (): void => {
       ipcRenderer.removeAllListeners("outbox:stats-changed");
       ipcRenderer.removeAllListeners("outbox:sent");
       ipcRenderer.removeAllListeners("outbox:failed");
-      ipcRenderer.removeAllListeners("outbox:auth-required");
     },
   },
 

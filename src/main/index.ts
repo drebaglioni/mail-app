@@ -49,6 +49,7 @@ import { registerPrivateExtensions } from "./extensions/private-extensions";
 import { networkMonitor } from "./services/network-monitor";
 import { outboxService } from "./services/outbox-service";
 import { scheduledSendService } from "./services/scheduled-send-service";
+import { hasUnfinishedWork, workFinished } from "./services/unfinished-work";
 import { snoozeService } from "./services/snooze-service";
 import { calendarSyncService } from "./services/calendar-sync";
 import { emailSyncService } from "./services/email-sync";
@@ -357,6 +358,10 @@ app.on("open-url", (event, url) => {
 // Windows/Linux: second-instance fires when another instance is launched with args.
 // Always focus the existing window so re-launching the app brings it to the front.
 app.on("second-instance", (_event, argv) => {
+  if (quitBy) {
+    isWantedAgain = true;
+    return;
+  }
   const wins = BrowserWindow.getAllWindows();
   if (wins.length > 0) {
     const win = wins[0];
@@ -450,15 +455,7 @@ app.whenReady().then(async () => {
   // Set up sync service network listeners
   emailSyncService.setupNetworkListeners();
 
-  // Set up outbox service client resolver (gets GmailClient for account)
-  outboxService.setClientResolver((accountId) =>
-    getEmailSyncService().getClientForAccount(accountId),
-  );
-
-  // Set up scheduled send service client resolver and start background timer
-  scheduledSendService.setClientResolver((accountId) =>
-    getEmailSyncService().getClientForAccount(accountId),
-  );
+  outboxService.start((accountId) => getEmailSyncService().getClientForAccount(accountId));
   scheduledSendService.start();
 
   // NOTE: outbox processing on "online" is handled by sync.ipc.ts
@@ -561,6 +558,10 @@ app.whenReady().then(async () => {
   agentCoordinator.start(mainWindow);
 
   app.on("activate", function () {
+    if (quitBy) {
+      isWantedAgain = true;
+      return;
+    }
     // On macOS re-create a window when dock icon is clicked and no windows are open
     if (BrowserWindow.getAllWindows().length === 0) {
       const newWindow = createWindow();
@@ -583,9 +584,6 @@ const walCheckpointInterval = setInterval(() => {
   checkpointWal();
 }, WAL_CHECKPOINT_INTERVAL_MS);
 
-// Flush WAL and close DB before the process exits to prevent data loss.
-// Without this, infrequent writes (e.g. memories) can be stranded in the
-// WAL file and lost if the file is corrupted or removed during an update.
 app.on("before-quit", () => {
   // Stop all interval-based services before closing the DB —
   // otherwise their timers fire after the DB is gone and crash.
@@ -594,7 +592,27 @@ app.on("before-quit", () => {
   scheduledSendService.stop();
   emailSyncService.stopAllSync();
   calendarSyncService.stopSync();
+});
 
+const QUIT_WITHIN_MS = 10_000;
+let quitBy: number | undefined;
+/** Opened again after the windows were closed, but before it was gone. */
+let isWantedAgain = false;
+
+// By now the windows are closed. On their way out they have handed over what was
+// being written, and what could still be undone.
+app.on("will-quit", (event) => {
+  quitBy ??= Date.now() + QUIT_WITHIN_MS;
+  const timeLeft = quitBy - Date.now();
+  if (hasUnfinishedWork() && timeLeft > 0) {
+    event.preventDefault();
+    void workFinished(timeLeft).then(() => app.quit());
+    return;
+  }
+  // Flush WAL and close DB before the process exits to prevent data loss.
+  // Without this, infrequent writes (e.g. memories) can be stranded in the
+  // WAL file and lost if the file is corrupted or removed during an update.
   closeDatabase();
   closeLogs();
+  if (isWantedAgain) app.relaunch();
 });

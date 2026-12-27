@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
+import { useBeforeClosing } from "../hooks/useBeforeClosing";
 import { useAppStore, type UndoSendItem } from "../store";
 
 // Map of item ID → cancel function, so the parent (or keyboard shortcut) can
@@ -11,6 +12,13 @@ function UndoSendToastItem({ item }: { item: UndoSendItem }) {
   const [sendError, setSendError] = useState<string | null>(null);
   const sendTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sentRef = useRef(false);
+
+  const archiveThread = useCallback(() => {
+    if (!item.archiveThreadId) return;
+    window.api.emails
+      .archiveThread(item.archiveThreadId, item.sendOptions.accountId)
+      .catch((err: unknown) => console.error("[Send & Archive] archive failed", err));
+  }, [item]);
 
   const doSend = useCallback(async () => {
     if (sentRef.current) return;
@@ -77,13 +85,16 @@ function UndoSendToastItem({ item }: { item: UndoSendItem }) {
           state.removeEmails(threadEmailIds);
         }
       }
-      window.api.emails
-        .archiveThread(archiveThreadId, accountId)
-        .catch((err: unknown) => console.error("[Send & Archive] archive failed", err));
+      archiveThread();
     }
     cancelHandlers.delete(item.id);
     removeUndoSend(item.id);
-  }, [item, removeUndoSend]);
+  }, [item, removeUndoSend, archiveThread]);
+
+  useBeforeClosing(() => {
+    void doSend();
+    archiveThread();
+  });
 
   const handleUndo = useCallback(() => {
     if (sendTimerRef.current) clearTimeout(sendTimerRef.current);

@@ -5,6 +5,7 @@ import { prefetchService } from "../services/prefetch-service";
 import { getExtensionHost } from "../extensions";
 import { networkMonitor } from "../services/network-monitor";
 import { outboxService } from "../services/outbox-service";
+import { handleToTheEnd } from "../services/unfinished-work";
 import { pendingActionsQueue } from "../services/pending-actions";
 import { isNetworkError } from "../services/network-errors";
 import {
@@ -63,8 +64,10 @@ const trashedEmailData: Map<string, DashboardEmail> = new Map();
 
 // Service wrapper for accessing sync functionality from other IPC handlers
 export const getEmailSyncService = () => ({
+  /** Returns nothing for an account that is signed out. */
   getClientForAccount(accountId: string): GmailClient | null {
-    return activeClients.get(accountId) || null;
+    const client = activeClients.get(accountId);
+    return client?.isConnected ? client : null;
   },
   syncService: emailSyncService,
 });
@@ -873,7 +876,7 @@ export function registerSyncIpc(): void {
   });
 
   // Archive an email (offline-aware: queues when offline or on network error)
-  ipcMain.handle(
+  handleToTheEnd(
     "emails:archive",
     async (_, { accountId, emailId }: { accountId: string; emailId: string }) => {
       // Optimistically update DB so the next sync doesn't re-add the email
@@ -963,7 +966,7 @@ export function registerSyncIpc(): void {
   );
 
   // Batch archive multiple emails in a single Gmail API call
-  ipcMain.handle(
+  handleToTheEnd(
     "emails:batch-archive",
     async (_, { accountId, emailIds }: { accountId: string; emailIds: string[] }) => {
       log.info(`[Archive] Batch archive: ${emailIds.length} emails`);
@@ -1063,7 +1066,7 @@ export function registerSyncIpc(): void {
   );
 
   // Batch trash multiple emails in a single Gmail API call
-  ipcMain.handle(
+  handleToTheEnd(
     "emails:batch-trash",
     async (_, { accountId, emailIds }: { accountId: string; emailIds: string[] }) => {
       log.info(`[Trash] Batch trash: ${emailIds.length} emails`);
@@ -1139,7 +1142,7 @@ export function registerSyncIpc(): void {
   );
 
   // Archive all emails in a thread (offline-aware: queues when offline or on network error)
-  ipcMain.handle(
+  handleToTheEnd(
     "emails:archive-thread",
     async (_, { accountId, threadId }: { accountId: string; threadId: string }) => {
       const threadEmails = getEmailsByThread(threadId, accountId);
@@ -1242,7 +1245,7 @@ export function registerSyncIpc(): void {
   );
 
   // Trash an email (offline-aware: queues when offline or on network error)
-  ipcMain.handle(
+  handleToTheEnd(
     "emails:trash",
     async (_, { accountId, emailId }: { accountId: string; emailId: string }) => {
       // Save email data before deleting so we can restore on permanent failure
@@ -1314,7 +1317,7 @@ export function registerSyncIpc(): void {
   );
 
   // Star/unstar an email
-  ipcMain.handle(
+  handleToTheEnd(
     "emails:set-starred",
     async (
       _,
@@ -1342,7 +1345,7 @@ export function registerSyncIpc(): void {
   );
 
   // Mark an email as read or unread
-  ipcMain.handle(
+  handleToTheEnd(
     "emails:set-read",
     async (
       _,
@@ -1615,7 +1618,7 @@ export function registerSyncIpc(): void {
   //     undo cleanly and skip Claude analysis on any leak-through.
   //
   // Returns the list of emailIds we just moved so the renderer can refresh.
-  ipcMain.handle(
+  handleToTheEnd(
     "emails:block-sender",
     async (
       _,
@@ -1729,7 +1732,7 @@ export function registerSyncIpc(): void {
   //     identified by `restoreEmailIds` — untrash recovers their prior labels
   //     including INBOX).
   //  3. Removes the (sender, account) row.
-  ipcMain.handle(
+  handleToTheEnd(
     "emails:unblock-sender",
     async (
       _,

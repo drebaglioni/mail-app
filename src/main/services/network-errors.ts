@@ -1,5 +1,5 @@
 const LOST_CONNECTION =
-  /ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|ECONNRESET|ENETUNREACH|ENETDOWN|EHOSTUNREACH|socket hang up|network/;
+  /ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|ECONNRESET|EPIPE|ENETUNREACH|ENETDOWN|EHOSTUNREACH|socket hang up|Premature close|network/;
 
 /**
  * Detect transient network errors that should trigger retry/queuing

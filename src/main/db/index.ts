@@ -2712,7 +2712,7 @@ export function deleteNeedsAuthEnrichments(extensionId: string): number {
 // Local draft operations (for compose)
 // ============================================
 
-import type { LocalDraft } from "../../shared/types";
+import type { ComposeAttachment, LocalDraft } from "../../shared/types";
 
 export function saveLocalDraft(draft: LocalDraft): void {
   const db = getDatabase();
@@ -3235,16 +3235,12 @@ export type OutboxItem = {
   bodyText?: string;
   inReplyTo?: string;
   references?: string;
-  attachments?: Array<{
-    filename: string;
-    mimeType: string;
-    path?: string;
-    content?: string;
-    size?: number;
-  }>;
+  attachments?: ComposeAttachment[];
   status: OutboxStatus;
   errorMessage?: string;
   retryCount: number;
+  /** When it was last handed to Gmail, which may have got it even if no answer came back. */
+  triedAt?: number;
   createdAt: number;
   updatedAt: number;
   sentAt?: number;
@@ -3258,7 +3254,10 @@ export type OutboxStats = {
 };
 
 export function insertOutboxMessage(
-  item: Omit<OutboxItem, "status" | "retryCount" | "updatedAt" | "sentAt" | "errorMessage">,
+  item: Omit<
+    OutboxItem,
+    "status" | "retryCount" | "triedAt" | "updatedAt" | "sentAt" | "errorMessage"
+  >,
 ): void {
   const db = getDatabase();
   const stmt = db.prepare(`
@@ -3314,36 +3313,14 @@ export function getOutboxStats(accountId?: string): OutboxStats {
   return stats;
 }
 
-export function getPendingOutbox(accountId?: string, limit: number = 10): OutboxItem[] {
-  const db = getDatabase();
-  let query = `
-    SELECT id, account_id as accountId, type, thread_id as threadId,
-           to_addresses as toAddresses, cc_addresses as ccAddresses, bcc_addresses as bccAddresses,
-           subject, body_html as bodyHtml, body_text as bodyText,
-           in_reply_to as inReplyTo, references_header as referencesHeader, attachments,
-           from_address as fromAddress,
-           status, error_message as errorMessage, retry_count as retryCount,
-           created_at as createdAt, updated_at as updatedAt, sent_at as sentAt
-    FROM outbox
-    WHERE status = 'pending'
-  `;
-  if (accountId) {
-    query += ` AND account_id = ?`;
-  }
-  query += ` ORDER BY created_at ASC LIMIT ?`;
-
-  const stmt = db.prepare(query);
-  const rows = accountId ? stmt.all(accountId, limit) : stmt.all(limit);
-  return (rows as Record<string, unknown>[]).map(rowToOutboxItem);
-}
-
+/** What isn't sent yet, newest first and without the attached files. */
 export function getOutboxItems(accountId?: string): OutboxItem[] {
   const db = getDatabase();
   let query = `
     SELECT id, account_id as accountId, type, thread_id as threadId,
            to_addresses as toAddresses, cc_addresses as ccAddresses, bcc_addresses as bccAddresses,
            subject, body_html as bodyHtml, body_text as bodyText,
-           in_reply_to as inReplyTo, references_header as referencesHeader, attachments,
+           in_reply_to as inReplyTo, references_header as referencesHeader,
            from_address as fromAddress,
            status, error_message as errorMessage, retry_count as retryCount,
            created_at as createdAt, updated_at as updatedAt, sent_at as sentAt
@@ -3368,7 +3345,7 @@ export function getOutboxItem(id: string): OutboxItem | null {
            subject, body_html as bodyHtml, body_text as bodyText,
            in_reply_to as inReplyTo, references_header as referencesHeader, attachments,
            from_address as fromAddress,
-           status, error_message as errorMessage, retry_count as retryCount,
+           status, error_message as errorMessage, retry_count as retryCount, tried_at as triedAt,
            created_at as createdAt, updated_at as updatedAt, sent_at as sentAt
     FROM outbox
     WHERE id = ?
@@ -3393,6 +3370,13 @@ export function updateOutboxStatus(
       WHERE id = ?
     `,
     ).run(status, now, now, id);
+  } else if (status === "sending") {
+    db.prepare(
+      `
+      UPDATE outbox SET status = ?, tried_at = ?, updated_at = ?
+      WHERE id = ?
+    `,
+    ).run(status, now, now, id);
   } else if (incrementRetry) {
     db.prepare(
       `
@@ -3408,6 +3392,11 @@ export function updateOutboxStatus(
     `,
     ).run(status, errorMessage || null, now, id);
   }
+}
+
+/** Puts back in line what was on its way to Gmail when the app was closed. */
+export function resumeInterruptedOutbox(): void {
+  getDatabase().prepare("UPDATE outbox SET status = 'pending' WHERE status = 'sending'").run();
 }
 
 export function deleteOutboxItem(id: string): void {
@@ -3680,6 +3669,7 @@ export type ScheduledMessageRow = {
   bodyText?: string;
   inReplyTo?: string;
   references?: string;
+  attachments?: ComposeAttachment[];
   scheduledAt: number;
   status: ScheduledMessageStatus;
   errorMessage?: string;
@@ -3696,9 +3686,9 @@ export function insertScheduledMessage(
     INSERT INTO scheduled_messages (
       id, account_id, type, thread_id, to_addresses, cc_addresses, bcc_addresses,
       subject, body_html, body_text, in_reply_to, references_header,
-      from_address, scheduled_at, status, created_at, updated_at
+      attachments, from_address, scheduled_at, status, created_at, updated_at
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?)
   `);
   const now = Date.now();
   stmt.run(
@@ -3714,6 +3704,7 @@ export function insertScheduledMessage(
     item.bodyText || null,
     item.inReplyTo || null,
     item.references || null,
+    item.attachments ? JSON.stringify(item.attachments) : null,
     item.from || null,
     item.scheduledAt,
     item.createdAt,
@@ -3721,24 +3712,23 @@ export function insertScheduledMessage(
   );
 }
 
-export function getDueScheduledMessages(limit: number = 10): ScheduledMessageRow[] {
+/**
+ * Moves the scheduled emails that are due to the outbox and returns how many.
+ * All in one step, so that an email can't end up in both lists or in neither.
+ */
+export function moveDueMessagesToOutbox(): number {
   const db = getDatabase();
   const now = Date.now();
-  const stmt = db.prepare(`
-    SELECT id, account_id as accountId, type, thread_id as threadId,
-           to_addresses as toAddresses, cc_addresses as ccAddresses, bcc_addresses as bccAddresses,
-           subject, body_html as bodyHtml, body_text as bodyText,
-           in_reply_to as inReplyTo, references_header as referencesHeader,
-           from_address as fromAddress,
-           scheduled_at as scheduledAt, status, error_message as errorMessage,
-           created_at as createdAt, updated_at as updatedAt, sent_at as sentAt
-    FROM scheduled_messages
-    WHERE status = 'scheduled' AND scheduled_at <= ?
-    ORDER BY scheduled_at ASC
-    LIMIT ?
-  `);
-  const rows = stmt.all(now, limit) as Record<string, unknown>[];
-  return rows.map(rowToScheduledMessage);
+  const columns = `id, account_id, type, thread_id, from_address, to_addresses, cc_addresses,
+    bcc_addresses, subject, body_html, body_text, in_reply_to, references_header, attachments`;
+  const due = "FROM scheduled_messages WHERE status = 'scheduled' AND scheduled_at <= ?";
+  const move = db.transaction(() => {
+    db.prepare(
+      `INSERT INTO outbox (${columns}, created_at, updated_at) SELECT ${columns}, ?, ? ${due}`,
+    ).run(now, now, now);
+    return db.prepare(`DELETE ${due}`).run(now).changes;
+  });
+  return move();
 }
 
 export function getScheduledMessages(accountId?: string): ScheduledMessageRow[] {
@@ -3770,7 +3760,7 @@ export function getScheduledMessage(id: string): ScheduledMessageRow | null {
     SELECT id, account_id as accountId, type, thread_id as threadId,
            to_addresses as toAddresses, cc_addresses as ccAddresses, bcc_addresses as bccAddresses,
            subject, body_html as bodyHtml, body_text as bodyText,
-           in_reply_to as inReplyTo, references_header as referencesHeader,
+           in_reply_to as inReplyTo, references_header as referencesHeader, attachments,
            from_address as fromAddress,
            scheduled_at as scheduledAt, status, error_message as errorMessage,
            created_at as createdAt, updated_at as updatedAt, sent_at as sentAt
@@ -3861,6 +3851,7 @@ function rowToScheduledMessage(row: Record<string, unknown>): ScheduledMessageRo
     bodyText: (row.bodyText as string | null) ?? undefined,
     inReplyTo: (row.inReplyTo as string | null) ?? undefined,
     references: (row.referencesHeader as string | null) ?? undefined,
+    attachments: row.attachments ? JSON.parse(row.attachments as string) : undefined,
     scheduledAt: row.scheduledAt as number,
     status: row.status as ScheduledMessageStatus,
     errorMessage: (row.errorMessage as string | null) ?? undefined,
@@ -4168,6 +4159,7 @@ function rowToOutboxItem(row: Record<string, unknown>): OutboxItem {
     status: row.status as OutboxStatus,
     errorMessage: (row.errorMessage as string | null) ?? undefined,
     retryCount: row.retryCount as number,
+    triedAt: (row.triedAt as number | null) ?? undefined,
     createdAt: row.createdAt as number,
     updatedAt: row.updatedAt as number,
     sentAt: (row.sentAt as number | null) ?? undefined,

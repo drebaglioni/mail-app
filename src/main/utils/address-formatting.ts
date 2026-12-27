@@ -1,7 +1,7 @@
 import { splitAddressList } from "../../shared/utils/address-parsing";
 
 /** RFC 2822 special characters that require quoting in display names */
-const RFC2822_SPECIALS = /[,;<>@"()[\]\\]/;
+const RFC2822_SPECIALS = /[,:;<>@"()[\]\\]/;
 
 /**
  * Format a display name for use in an RFC 2822 address string.

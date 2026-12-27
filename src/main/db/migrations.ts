@@ -668,6 +668,22 @@ export const NUMBERED_MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 17,
+    name: "keep_what_an_unsent_email_needs",
+    up: (db) => {
+      const added = [
+        { table: "scheduled_messages", column: "attachments", type: "TEXT" },
+        { table: "outbox", column: "tried_at", type: "INTEGER" },
+      ];
+      for (const { table, column, type } of added) {
+        const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+        if (columns.length > 0 && !columns.some(({ name }) => name === column)) {
+          db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+        }
+      }
+    },
+  },
 ];
 
 // Frozen migration-local classifier used by migration 9.

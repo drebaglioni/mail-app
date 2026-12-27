@@ -36,14 +36,6 @@ export function registerOutboxIpc(): void {
     }
   });
 
-  outboxService.on("authRequired", (...args: unknown[]) => {
-    const data = args[0] as { accountId: string; itemId: string };
-    const window = getMainWindow();
-    if (window) {
-      window.webContents.send("outbox:auth-required", data);
-    }
-  });
-
   // Get outbox stats
   ipcMain.handle(
     "outbox:stats",

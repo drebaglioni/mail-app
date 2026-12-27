@@ -66,6 +66,7 @@ import type {
   MemoryScope,
 } from "../../shared/types";
 import type { RestoredDraft } from "../store";
+import { useBeforeClosing } from "../hooks/useBeforeClosing";
 import { useComposeForm } from "../hooks/useComposeForm";
 import { THREAD_NAV_EVENT } from "../hooks/useKeyboardShortcuts";
 import type { ComposeFormState } from "../hooks/useComposeForm";
@@ -2068,6 +2069,7 @@ function NewEmailCompose({
       return () => container.removeEventListener("keydown", handleEscape);
     }
   }, [onCancel, getFormState]);
+  useBeforeClosing(() => onCancel(getFormState(), accountId));
 
   return (
     <div ref={containerRef} className="flex-1 flex flex-col exo-surface overflow-hidden">
@@ -2758,6 +2760,7 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
     }
     inlineReplyContentRef.current = null;
   }, [updateEmail]);
+  useBeforeClosing(savePendingDraft);
 
   // Track whether auto-open has fired for the current thread visit
   const autoOpenedThreadRef = useRef<string | null>(null);

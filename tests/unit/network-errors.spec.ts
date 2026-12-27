@@ -26,6 +26,10 @@ test.describe("isNetworkError", () => {
     expect(isNetworkError(new Error("socket hang up"))).toBe(true);
   });
 
+  test("an answer that breaks off halfway → true", () => {
+    expect(isNetworkError(new Error("Premature close of server response"))).toBe(true);
+  });
+
   test('Error with message containing "network" → true', () => {
     expect(isNetworkError(new Error("network timeout at: https://example.com"))).toBe(true);
   });

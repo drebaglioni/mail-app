@@ -56,11 +56,11 @@ All IPC is `ipcMain.handle` / `ipcRenderer.invoke` (request-response). The chann
 | `compose:*` | `compose.ipc.ts` | Compose window, local drafts |
 | `search:*` | `search.ipc.ts` | FTS5 full-text search |
 | `snooze:*` | `snooze.ipc.ts` | Email snooze/unsnooze |
-| `outbox:*` | `outbox.ipc.ts` | Offline send queue, network status |
+| `outbox:*` | `outbox.ipc.ts` | Emails that aren't sent yet, network status. Every email goes through here |
 | `calendar:*` | `calendar.ipc.ts` | Google Calendar sync |
 | `memory:*` | `memory.ipc.ts` | Agent memories (persistent preferences) |
 | `splits:*` | `splits.ipc.ts` | Inbox splits (custom views) |
-| `scheduled-send:*` | `scheduled-send.ipc.ts` | Send-later scheduling |
+| `scheduled-send:*` | `scheduled-send.ipc.ts` | Send-later scheduling. When it's time, the outbox sends |
 | `archive-ready:*` | `archive-ready.ipc.ts` | Archive-readiness analysis |
 | `attachments:*` | `attachments.ipc.ts` | Attachment handling |
 | `updates:*` | `updates.ipc.ts` | Auto-updater |
