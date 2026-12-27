@@ -1,3 +1,4 @@
+import { replaceEqualDeep } from "@tanstack/react-query";
 import { create } from "zustand";
 import { createSelector } from "reselect";
 import { clearPendingLabelUpdates } from "../hooks-bridge";
@@ -829,30 +830,31 @@ export const useAppStore = create<AppState>((set, get) => ({
       // Merge new emails: add new ones, update existing ones (e.g. triage adds analysis)
       const existingMap = new Map(state.emails.map((e) => [e.id, e]));
       const toAdd: DashboardEmail[] = [];
-      for (const email of filteredNewEmails) {
+      let isChanged = false;
+      for (const email of applyOptimisticReads(filteredNewEmails)) {
         const existing = existingMap.get(email.id);
         if (existing) {
           // Merge: prefer new values but preserve fields that may have been
           // loaded separately (body from prefetch, analysis/draft from triage)
-          existingMap.set(email.id, {
+          const { body, analysis, draft, ...rest } = email;
+          const merged = replaceEqualDeep(existing, {
             ...existing,
-            ...email,
-            body: email.body || existing.body,
-            analysis: email.analysis ?? existing.analysis,
-            draft: email.draft ?? existing.draft,
+            ...rest,
+            ...(body && { body }),
+            ...(analysis && { analysis }),
+            ...(draft && { draft }),
           });
+          if (merged !== existing) isChanged = true;
+          existingMap.set(email.id, merged);
         } else {
           toAdd.push(email);
         }
       }
-      let result: DashboardEmail[];
-      if (toAdd.length === 0 && filteredNewEmails.every((e) => existingMap.has(e.id))) {
-        // Only updates, rebuild from map
-        result = state.emails.map((e) => existingMap.get(e.id) ?? e);
-      } else {
-        result = [...state.emails.map((e) => existingMap.get(e.id) ?? e), ...toAdd];
-      }
-      return { emails: applyOptimisticReads(result) };
+      // Opening a conversation adds its emails again, mostly as they already
+      // are. Without this, each time would sort the whole inbox and redraw it.
+      if (!isChanged && toAdd.length === 0) return state;
+      const updated = state.emails.map((e) => existingMap.get(e.id) ?? e);
+      return { emails: [...updated, ...toAdd] };
     });
   },
   removeEmails: (emailIds) =>

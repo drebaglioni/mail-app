@@ -3908,21 +3908,6 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
       ? oldestEmail.subject.replace(/^(Re:\s*)+/i, "")
       : oldestEmail.subject,
   );
-  const senderIdentity = getSenderIdentity(latestEmail);
-  const capsule = classifyEmailCapsule({
-    threadEmails,
-    latestEmail,
-    sender: senderIdentity,
-    unsubscribeUrl,
-    trackingCount: trackingNumbers.length,
-  });
-  const keyDetails = detectKeyDetails(
-    threadEmails,
-    trackingNumbers,
-    capsule.mode,
-    capsule.contextCards,
-  );
-
   const handleBackToSplit = () => {
     useAppStore.setState({
       viewMode: "split",
@@ -4235,6 +4220,21 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
       </>
     );
   }
+
+  const senderIdentity = getSenderIdentity(latestEmail);
+  const capsule = classifyEmailCapsule({
+    threadEmails,
+    latestEmail,
+    sender: senderIdentity,
+    unsubscribeUrl,
+    trackingCount: trackingNumbers.length,
+  });
+  const keyDetails = detectKeyDetails(
+    threadEmails,
+    trackingNumbers,
+    capsule.mode,
+    capsule.contextCards,
+  );
 
   return (
     <div className="flex-1 flex flex-col exo-capsule-shell overflow-hidden">

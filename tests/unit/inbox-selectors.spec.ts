@@ -68,6 +68,24 @@ test.describe("inbox selectors", () => {
     expect(threads[0].emails.map((e) => e.id)).toEqual(["b1", "b2"]);
   });
 
+  test("adding emails that are already there changes only what differs", () => {
+    const analysis = { needsReply: true, reason: "Asks a question", analyzedAt: 1 };
+    const { updateEmail, addEmails } = useAppStore.getState();
+    updateEmail("a1", { body: "Hi", analysis });
+    const before = useAppStore.getState().emails;
+
+    // Opening a conversation brings in new copies of its emails
+    addEmails(structuredClone(before.slice(0, 1)));
+    expect(useAppStore.getState().emails).toBe(before);
+
+    addEmails([{ ...makeEmail("a1", "a", 1), subject: "Renamed" }]);
+    expect(useAppStore.getState().emails[0]).toMatchObject({
+      subject: "Renamed",
+      body: "Hi",
+      analysis,
+    });
+  });
+
   test("removing the first email of a thread leaves the rest of it", () => {
     threadsNow();
     useAppStore.getState().removeEmails(["a1"]);
