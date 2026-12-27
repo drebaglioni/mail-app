@@ -167,8 +167,8 @@ test.describe("Dark Mode Coverage Gaps", () => {
       timeout: 3000,
     });
 
-    // Check Sign in again button styling
-    const reauthButton = page.locator("button:has-text('Sign in again')");
+    // Check Sign in button styling
+    const reauthButton = page.locator("button:has-text('Sign in')");
     await expect(reauthButton).toBeVisible();
 
     const buttonBg = await reauthButton.evaluate(

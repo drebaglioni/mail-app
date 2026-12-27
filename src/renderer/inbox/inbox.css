@@ -72,7 +72,7 @@
   padding: 4px 0;
 }
 .inbox-tabs button > span {
-  margin-left: 4px;
+  margin-left: 1px;
 }
 .inbox-tabs > b,
 .inbox-tabs :is(button:hover, [aria-current="true"] b) {
@@ -278,14 +278,16 @@
   color: var(--ink);
 }
 /* The window can be moved by the top of the page, but not by the title's words */
-:is(.inbox-page, .exo-settings)::before {
+.inbox-page::before,
+[data-look="new"] .exo-settings::before {
   content: "";
   position: absolute;
   inset: 0 0 auto;
   height: 48px;
   -webkit-app-region: drag;
 }
-:is(.inbox-page, .exo-settings) > h1 {
+.inbox-page > h1,
+[data-look="new"] .exo-settings > h1 {
   display: -webkit-box;
   grid-area: title;
   overflow: hidden;
@@ -326,38 +328,36 @@
 :is(.inbox-read, .inbox-answer):hover::-webkit-scrollbar-thumb {
   background: var(--line);
 }
-/* Fades out what goes on above and below, where a line would be cut in half */
+/* A line where there is more to scroll to, above and below */
 :is(.inbox-read, .inbox-answer)::before,
 :is(.inbox-read, .inbox-answer)::after {
   content: "";
   position: sticky;
   z-index: 2;
   display: block;
-  height: 32px;
+  height: 1px;
   pointer-events: none;
 }
 /* Chromium keeps what sticks out of the padding, hence the negative offsets */
 :is(.inbox-read, .inbox-answer)::before {
   top: -12px;
-  height: 24px;
-  margin-bottom: -24px;
+  margin-bottom: -1px;
 }
 .inbox-answer::before {
   top: -28px;
 }
 :is(.inbox-read, .inbox-answer)::after {
   bottom: 0;
-  margin-top: -32px;
+  margin-top: -1px;
 }
 @container scroll-state(scrollable: top) {
   :is(.inbox-read, .inbox-answer)::before {
-    background: linear-gradient(var(--bg) 15%, transparent);
+    background: var(--line);
   }
 }
 @container scroll-state(scrollable: bottom) {
   :is(.inbox-read, .inbox-answer)::after {
-    border-bottom: 1px solid var(--line);
-    background: linear-gradient(transparent, var(--bg) 85%);
+    background: var(--line);
   }
 }
 
@@ -463,25 +463,31 @@ iframe.inbox-email {
 .inbox-details dd {
   overflow-wrap: anywhere;
 }
-/* A designed email is made for a certain width, so it gets all there is */
+/* The width a designed email is made for */
 article[data-designed="true"] {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: var(--label) minmax(0, 600px);
 }
-article[data-designed="true"] > .inbox-label {
-  position: static;
-  display: flex;
-  gap: 16px;
-  margin-bottom: 20px;
-}
-article[data-designed="true"] > .inbox-label > button {
-  width: auto;
-}
-article[data-designed="true"] > .inbox-label > button:first-child {
-  display: flex;
-  gap: 16px;
-}
-article[data-designed="true"] b {
-  min-width: var(--label);
+@media (max-width: 1290px) {
+  /* Which doesn't fit beside the name here */
+  article[data-designed="true"] {
+    grid-template-columns: minmax(0, 600px);
+  }
+  article[data-designed="true"] > .inbox-label {
+    position: static;
+    display: flex;
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+  article[data-designed="true"] > .inbox-label > button {
+    width: auto;
+  }
+  article[data-designed="true"] > .inbox-label > button:first-child {
+    display: flex;
+    gap: 16px;
+  }
+  article[data-designed="true"] b {
+    min-width: var(--label);
+  }
 }
 
 .inbox-files li {
@@ -525,11 +531,11 @@ article[data-designed="true"] b {
   margin-top: 12px;
 }
 .inbox-writing ul {
-  padding-left: 20px;
+  padding-left: 14px;
   list-style: disc;
 }
 .inbox-writing ol {
-  padding-left: 20px;
+  padding-left: 17px;
   list-style: decimal;
 }
 .inbox-writing [role="status"] {

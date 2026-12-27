@@ -93,9 +93,8 @@ test.describe("Packaged app smoke", () => {
   });
 
   test("inbox, tabs and demo email rows render", async () => {
-    // The look new installs get: who needs you, the tabs, and a rendered row.
-    await expect(page.locator(".inbox-say h2")).toHaveText(/need(s)? you/, { timeout: 15_000 });
-    await expect(page.getByRole("button", { name: /^Inbox/ })).toBeVisible();
+    // The look new installs get: how many need an answer, and a rendered row.
+    await expect(page.getByRole("button", { name: /^Inbox \d+/ })).toBeVisible({ timeout: 15_000 });
     await expect(page.locator("[data-thread-id]").first()).toBeVisible();
   });
 

@@ -158,9 +158,8 @@ export function addNotes(content: Node, notes: Array<{ text: string; note: Eleme
 
 function isBlank(node: Node): boolean {
   if (node.textContent?.trim() && node.nodeType !== Node.COMMENT_NODE) return false;
-  if (!(node.nodeType === Node.ELEMENT_NODE)) return true;
-  const element = node as Element;
-  return !element.matches("img, hr") && !element.querySelector("img, hr");
+  if (!(node instanceof Element)) return true;
+  return !node.matches("img, hr") && !node.querySelector("img, hr");
 }
 
 /** Drops the empty lines and margins above or below what someone typed. */
@@ -170,8 +169,8 @@ function trimEnd(parent: Node, end: "firstChild" | "lastChild"): void {
     parent.removeChild(child);
     child = parent[end];
   }
-  if (child?.nodeType !== Node.ELEMENT_NODE) return;
-  const { style } = child as HTMLElement;
+  if (!(child instanceof HTMLElement)) return;
+  const { style } = child;
   if (end === "firstChild") style.marginTop = "0";
   else style.marginBottom = "0";
   if (!/^(?:pre|table)$/i.test(child.nodeName)) trimEnd(child, end);

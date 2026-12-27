@@ -21,7 +21,7 @@ export function TabBar() {
   const tab = (id: string, name: string, count: number) => (
     <button key={id} aria-current={id === activeId} onClick={() => openTab(id)}>
       <b>{name}</b>
-      {count > 0 && <span>{count}</span>}
+      {count > 0 && <span> {count}</span>}
     </button>
   );
 

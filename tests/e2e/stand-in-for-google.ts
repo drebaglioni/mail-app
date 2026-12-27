@@ -1,0 +1,198 @@
+/**
+ * Runs the app the way a user does. The other tests start with sample mail and
+ * never connect to anything. Here, a small server stands in for Google.
+ */
+import { _electron as electron, type ElectronApplication, type TestInfo } from "@playwright/test";
+import { mkdirSync, writeFileSync } from "fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "http";
+import path from "path";
+import { fileURLToPath } from "url";
+
+const APP = fileURLToPath(new URL("../../out/main/index.js", import.meta.url));
+
+/** Sends whatever is meant for Google to the test instead, then starts the app. */
+const MAIN = `
+const http = require("node:http");
+const https = require("node:https");
+https.request = (url, options, onResponse) => {
+  const { pathname, search } = new URL(url);
+  const { method, headers, signal } = options;
+  return http.request(
+    { method, headers, signal, host: "127.0.0.1", port: process.env.GOOGLE_PORT, path: pathname + search },
+    onResponse,
+  );
+};
+// On Linux, tests run on a screen of their own. A window that isn't shown draws once
+// a second, and every click waits for that.
+if (process.platform === "linux") {
+  require("electron").app.on("browser-window-created", (_, window) =>
+    window.once("ready-to-show", () => window.showInactive()),
+  );
+}
+require(process.env.EXO_MAIN);
+`;
+
+type Message = { id: string; from: string; subject: string; text: string };
+type Mood = "answers" | "says nothing" | "hangs up" | "hangs up while confirming it";
+
+const gmailMessage = (
+  { id, from, subject, text }: Message,
+  { to = "me@example.com", label = "INBOX", type = "text/plain" } = {},
+) => ({
+  id,
+  threadId: id,
+  labelIds: [label],
+  snippet: text,
+  internalDate: String(Date.now()),
+  payload: {
+    mimeType: type,
+    headers: [
+      { name: "From", value: from },
+      { name: "To", value: to },
+      { name: "Subject", value: subject },
+      { name: "Date", value: new Date().toUTCString() },
+    ],
+    body: { size: text.length, data: Buffer.from(text).toString("base64url") },
+  },
+});
+
+async function bodyOf(request: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(chunk);
+  return Buffer.concat(chunks).toString();
+}
+
+/** Good enough for the short emails in these tests, which are sent as they are. */
+const header = (raw: string, name: string) =>
+  raw.match(new RegExp(`^${name}: (.*)$`, "m"))?.[1].trim() ?? "";
+const htmlOf = (raw: string) =>
+  raw.match(/Content-Type: text\/html[^]*?\r\n\r\n([^]*?)(\r\n--|$)/)?.[1] ?? "";
+
+export async function startGoogle(first: Message) {
+  const inbox = [first];
+  const asked: string[] = [];
+  const sent: string[] = [];
+  const waiting: ServerResponse[] = [];
+  let mood: Mood = "answers";
+
+  const answerTo = (url: string): object => {
+    const { pathname, searchParams } = new URL(url, "http://google");
+    if (pathname === "/token") return { access_token: "fresh", expires_in: 3600 };
+    if (pathname.endsWith("/messages/send")) return { id: `sent${sent.length}`, threadId: "sent" };
+    if (pathname.endsWith("/profile")) {
+      return { emailAddress: "me@example.com", messagesTotal: 1, historyId: String(inbox.length) };
+    }
+    if (pathname.endsWith("/history")) {
+      const added = inbox.slice(Number(searchParams.get("startHistoryId")));
+      return {
+        historyId: String(inbox.length),
+        history: added.map((message) => ({
+          id: String(inbox.length),
+          messagesAdded: [{ message: { ...gmailMessage(message), payload: undefined } }],
+        })),
+      };
+    }
+    if (pathname.endsWith("/messages")) {
+      const isInbox = searchParams.getAll("labelIds").includes("INBOX");
+      if (isInbox) return { messages: inbox.map(({ id }) => ({ id, threadId: id })) };
+      const isSent = searchParams.get("q")?.startsWith("in:sent after:");
+      return { messages: isSent ? sent.map((_, i) => ({ id: `sent${i + 1}` })) : [] };
+    }
+    const raw = sent.find((_, i) => pathname.endsWith(`/messages/sent${i + 1}`));
+    if (raw) {
+      return gmailMessage(
+        {
+          id: "sent",
+          from: header(raw, "From"),
+          subject: header(raw, "Subject"),
+          text: htmlOf(raw),
+        },
+        { to: header(raw, "To"), label: "SENT", type: "text/html" },
+      );
+    }
+    const message = inbox.find(({ id }) => pathname.endsWith(`/messages/${id}`));
+    return message ? gmailMessage(message) : {};
+  };
+
+  const answer = async (request: IncomingMessage, response: ServerResponse) => {
+    const url = request.url ?? "";
+    asked.push(url);
+    if (mood === "hangs up") return void request.socket.destroy();
+    if (mood === "says nothing") return void waiting.push(response);
+    const body = await bodyOf(request);
+    if (url.includes("/messages/send")) {
+      sent.push(Buffer.from(JSON.parse(body).raw, "base64url").toString());
+      if (mood === "hangs up while confirming it") {
+        return void response.write("{", () => request.socket.destroy());
+      }
+    }
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify(answerTo(url)));
+  };
+  const server = createServer((request, response) => void answer(request, response));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("No port");
+
+  return {
+    port: address.port,
+    /** The addresses the app has asked for. */
+    asked,
+    /** The emails the app has sent, as they went over the line. */
+    sent,
+    receive: (message: Message) => void inbox.push(message),
+    answer: () => {
+      mood = "answers";
+    },
+    sayNothing: () => {
+      asked.length = 0;
+      mood = "says nothing";
+    },
+    hangUp: () => {
+      mood = "hangs up";
+      for (const response of waiting.splice(0)) response.socket?.destroy();
+    },
+    hangUpWhileConfirming: () => {
+      mood = "hangs up while confirming it";
+    },
+    stop: () => {
+      server.closeAllConnections();
+      server.close();
+    },
+  };
+}
+
+/** The app, signed in to one account, with a folder for its data that nothing else uses. */
+export function installApp(testInfo: TestInfo, googlePort: number) {
+  const folder = testInfo.outputPath("app");
+  const saved = (name: string) => path.join(folder, ".dev-data", name);
+  mkdirSync(saved("."), { recursive: true });
+  writeFileSync(
+    path.join(folder, "package.json"),
+    '{"name":"exo-start","version":"1.0.0","main":"main.cjs"}',
+  );
+  writeFileSync(path.join(folder, "main.cjs"), MAIN);
+  writeFileSync(saved("credentials.json"), '{"client_id":"id","client_secret":"secret"}');
+  const signIn = { access_token: "old", refresh_token: "lasting", expiry_date: 1 };
+  writeFileSync(saved("tokens.json"), JSON.stringify(signIn));
+
+  const start = async (look: "new" | "classic" = "new"): Promise<ElectronApplication> => {
+    const env = { ...process.env };
+    delete env.EXO_DEMO_MODE;
+    delete env.EXO_TEST_MODE;
+    return electron.launch({
+      args: [folder],
+      env: {
+        ...env,
+        NODE_ENV: "test",
+        EXO_INBOX_DESIGN: look,
+        EXO_MAIN: APP,
+        GOOGLE_PORT: String(googlePort),
+        // Nobody is signed in here, so no plan or key is used up by the test
+        CODEX_HOME: folder,
+        ANTHROPIC_API_KEY: "",
+      },
+    });
+  };
+  return { folder, saved, start };
+}

@@ -21,7 +21,8 @@ typedStyles.replaceSync(`
   p { margin: 0 0 12px; }
   /* Outlook's paragraphs are single lines, with empty ones where it wants a gap */
   p[class^="Mso"] { margin: 0; }
-  ul, ol { margin: 0 0 12px; padding-left: 20px; }
+  ul, ol { margin: 0 0 12px; padding-left: 17px; }
+  ul { padding-left: 14px; }
   h1, h2, h3, h4, h5, h6 { margin: 20px 0 4px; }
   b, strong, th, h1, h2, h3, h4, h5, h6 { font-weight: 600; }
   a { color: inherit; text-underline-offset: 2px; }

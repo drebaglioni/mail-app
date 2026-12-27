@@ -37,6 +37,11 @@ export async function launchElectronApp(
   });
 
   const window = await app.firstWindow();
+  // On Linux, tests run on a screen of their own. A window that isn't shown draws
+  // once a second, and every click waits for that.
+  if (process.platform === "linux") {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].showInactive());
+  }
   // Electron can finish domcontentloaded before Playwright attaches to the
   // BrowserWindow. Treat it as a best-effort signal and rely on shell/data
   // selectors below for actual readiness.

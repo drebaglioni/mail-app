@@ -364,7 +364,7 @@ export function Reply({
             title="Edit recipients"
             data-testid="inline-reply-summary"
           >
-            <b>{isForward ? "Forward" : "You"}</b>
+            <b>{isForward ? "Forward" : "Draft"}</b>
             {recipients && <span>to {recipients}</span>}
           </button>
           <div className="inbox-writing">

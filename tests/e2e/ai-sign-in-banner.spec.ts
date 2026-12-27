@@ -19,22 +19,19 @@ test.describe("AI sign-in banner", () => {
   // Demo mode always reports a working sign-in, so stand in for the real check.
   const reportProblem = (aiProblem: string | null) =>
     electronApp.evaluate(({ ipcMain }, problem) => {
-      ipcMain.removeHandler("gmail:check-auth");
-      ipcMain.handle("gmail:check-auth", () => ({
-        success: true,
-        data: { hasCredentials: true, hasTokens: true, aiProblem: problem },
-      }));
+      ipcMain.removeHandler("settings:ai-problem");
+      ipcMain.handle("settings:ai-problem", () => ({ success: true, data: problem }));
     }, aiProblem);
 
   test("says why AI is off, links to the fix, and clears itself once signed in", async () => {
-    const banner = page.getByRole("status").filter({ hasText: "AI features are off" });
+    const banner = page.getByRole("status").filter({ hasText: "AI is off" });
     await expect(banner).toHaveCount(0);
 
     await reportProblem("Not signed in with your plan.");
     await page.reload();
     await expect(banner).toContainText("Not signed in with your plan.");
 
-    await banner.getByRole("button", { name: "Open AI settings" }).click();
+    await banner.getByRole("button", { name: "Settings" }).click();
     await expect(page.getByRole("button", { name: "ChatGPT plan" })).toBeVisible();
     await page.keyboard.press("Escape");
 
