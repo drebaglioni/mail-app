@@ -39,7 +39,7 @@ function getLookOptions(): Pick<
     const theme = config.theme || "system";
     const isDark = theme === "dark" || (theme === "system" && nativeTheme.shouldUseDarkColors);
     const [light, dark] =
-      config.inboxDesign === "classic" ? ["#f3eee6", "#030303"] : ["#ffffff", "#161616"];
+      config.inboxDesign === "classic" ? ["#f3eee6", "#030303"] : ["#ffffff", "#1b1b1b"];
     return {
       backgroundColor: isDark ? dark : light,
       trafficLightPosition: windowButtonPosition(config),
@@ -100,9 +100,14 @@ export function createWindow(): BrowserWindow {
     // input methods (e.g. CDP key injection).
   });
 
-  mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url);
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^(?:https?|mailto):/i.test(url)) void shell.openExternal(url);
     return { action: "deny" };
+  });
+
+  // Anything else, like a file dropped on the window, would take the app's place
+  mainWindow.webContents.on("will-navigate", (event) => {
+    if (event.url !== mainWindow?.webContents.getURL()) event.preventDefault();
   });
 
   // HMR for renderer base on electron-vite cli

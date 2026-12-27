@@ -1,4 +1,5 @@
 import DOMPurify from "dompurify";
+import { allowWebPictures } from "../../shared/email-image";
 import { replaceRemoteImageSources } from "../../shared/email-image-privacy";
 
 /**
@@ -426,7 +427,9 @@ class EmailBodyCache {
 
     const needsPreLine = isPlainTextInHtml(stripped);
     const clean = DOMPurify.sanitize(stripped, SANITIZE_CONFIG);
-    const imageSafe = allowRemoteImages ? clean : replaceRemoteImageSources(clean, useLightMode);
+    const imageSafe = allowRemoteImages
+      ? allowWebPictures(clean)
+      : replaceRemoteImageSources(clean, useLightMode);
     const htmlContent = buildIframeHtml(imageSafe, useLightMode, needsPreLine);
 
     return { isHtml: true, htmlContent };

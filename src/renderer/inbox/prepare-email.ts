@@ -2,6 +2,7 @@ import DOMPurify from "dompurify";
 import latin from "@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2?url";
 import latinItalic from "@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-italic.woff2?url";
 import latinExt from "@fontsource-variable/instrument-sans/files/instrument-sans-latin-ext-wght-normal.woff2?url";
+import { allowWebPictures, EMAIL_IMAGE_SCHEME } from "../../shared/email-image";
 import {
   hasRichBackground,
   isHtmlContent,
@@ -82,7 +83,9 @@ function handlePictures(
     const isTracker = width <= TRACKER_SIZE && height <= TRACKER_SIZE;
     if (isTracker || !/^https?:/i.test(src)) {
       picture.remove();
-    } else if (!showsPictures) {
+    } else if (showsPictures) {
+      picture.src = `${EMAIL_IMAGE_SCHEME}:${src}`;
+    } else {
       hidden++;
       // In a layout the space has to stay; among typed words a gap says nothing
       if (isLayout) picture.src = emptyPicture(width, height);
@@ -197,7 +200,8 @@ function prepare(
     const holder = content.ownerDocument.createElement("div");
     holder.append(content);
     const page = designedPage({
-      html: holder.innerHTML,
+      // Backgrounds load through the styles, which the rules block until then
+      html: showsPictures ? allowWebPictures(holder.innerHTML) : holder.innerHTML,
       theme: theme === "dark" && !hasRichBackground(decoded) ? "dark" : "light",
       isCard: theme === "dark" && hasRichBackground(decoded),
       keepsLines: isPlainTextInHtml(decoded),

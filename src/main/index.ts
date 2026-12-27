@@ -38,6 +38,7 @@ import { registerCalendarIpc } from "./ipc/calendar.ipc";
 import { registerAttachmentsIpc } from "./ipc/attachments.ipc";
 import { registerAgentIpc } from "./ipc/agent.ipc";
 import { registerUpdatesIpc } from "./ipc/updates.ipc";
+import { serveEmailImages } from "./services/email-images";
 import { registerOnboardingIpc } from "./ipc/onboarding.ipc";
 import { registerFindIpc } from "./ipc/find.ipc";
 import { autoUpdateService } from "./services/auto-updater";
@@ -470,56 +471,7 @@ app.whenReady().then(async () => {
     optimizer.watchWindowShortcuts(window);
   });
 
-  // Configure webRequest to allow email images to load
-  // Many image servers block requests based on Referer or Origin headers
-  // This strips those headers for image requests to allow loading
-  const imageExtensions = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".ico", ".bmp"];
-  const _imageContentTypes = ["image/"];
-
-  session.defaultSession.webRequest.onBeforeSendHeaders(
-    { urls: ["http://*/*", "https://*/*"] },
-    (details, callback) => {
-      const url = details.url.toLowerCase();
-      const isImageUrl =
-        imageExtensions.some((ext) => url.includes(ext)) || details.resourceType === "image";
-
-      if (isImageUrl) {
-        // Remove headers that cause image servers to block requests
-        delete details.requestHeaders["Referer"];
-        delete details.requestHeaders["Origin"];
-        // Some servers check for sec-fetch headers
-        delete details.requestHeaders["Sec-Fetch-Site"];
-        delete details.requestHeaders["Sec-Fetch-Mode"];
-        delete details.requestHeaders["Sec-Fetch-Dest"];
-      }
-
-      callback({ requestHeaders: details.requestHeaders });
-    },
-  );
-
-  // Also handle response headers to allow images from any origin
-  session.defaultSession.webRequest.onHeadersReceived(
-    { urls: ["http://*/*", "https://*/*"] },
-    (details, callback) => {
-      const contentType =
-        details.responseHeaders?.["content-type"]?.[0] ||
-        details.responseHeaders?.["Content-Type"]?.[0] ||
-        "";
-      const isImage = contentType.startsWith("image/") || details.resourceType === "image";
-
-      if (isImage) {
-        // Remove restrictive CORS headers for images
-        if (details.responseHeaders) {
-          delete details.responseHeaders["x-frame-options"];
-          delete details.responseHeaders["X-Frame-Options"];
-          // Ensure CORS allows the image
-          details.responseHeaders["access-control-allow-origin"] = ["*"];
-        }
-      }
-
-      callback({ responseHeaders: details.responseHeaders });
-    },
-  );
+  serveEmailImages();
 
   // Register IPC handlers
   registerGmailIpc();

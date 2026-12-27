@@ -197,7 +197,7 @@ export function getConfig(): Config {
 
 /** The close, minimize and zoom buttons, centered in each look's top bar. */
 export function windowButtonPosition({ inboxDesign }: Config): { x: number; y: number } {
-  return inboxDesign === "classic" ? { x: 15, y: 15 } : { x: 20, y: 20 };
+  return inboxDesign === "classic" ? { x: 15, y: 15 } : { x: 20, y: 17 };
 }
 
 /** Get the resolved modelConfig, falling back to defaults for any missing keys. */
