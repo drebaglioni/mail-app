@@ -32,7 +32,14 @@ if (process.platform === "linux") {
 require(process.env.EXO_MAIN);
 `;
 
-type Message = { id: string; from: string; subject: string; text: string };
+type Message = {
+  id: string;
+  from: string;
+  subject: string;
+  text: string;
+  /** A text file that came with it. */
+  file?: { name: string; text: string };
+};
 type Mood =
   | "answers"
   | "says nothing"
@@ -40,24 +47,44 @@ type Mood =
   | "hangs up while confirming it"
   | "has ended the sign-in";
 
+const encoded = (text: string) => ({
+  size: text.length,
+  data: Buffer.from(text).toString("base64url"),
+});
+
+const partsOf = ({ text, file }: Message, type: string) =>
+  file
+    ? {
+        mimeType: "multipart/mixed",
+        parts: [
+          { partId: "0", mimeType: type, filename: "", body: encoded(text) },
+          {
+            partId: "1",
+            mimeType: "text/plain",
+            filename: file.name,
+            body: { attachmentId: "file", size: file.text.length },
+          },
+        ],
+      }
+    : { mimeType: type, body: encoded(text) };
+
 const gmailMessage = (
-  { id, from, subject, text }: Message,
+  message: Message,
   { to = "me@example.com", label = "INBOX", type = "text/plain" } = {},
 ) => ({
-  id,
-  threadId: id,
+  id: message.id,
+  threadId: message.id,
   labelIds: [label],
-  snippet: text,
+  snippet: message.text,
   internalDate: String(Date.now()),
   payload: {
-    mimeType: type,
+    ...partsOf(message, type),
     headers: [
-      { name: "From", value: from },
+      { name: "From", value: message.from },
       { name: "To", value: to },
-      { name: "Subject", value: subject },
+      { name: "Subject", value: message.subject },
       { name: "Date", value: new Date().toUTCString() },
     ],
-    body: { size: text.length, data: Buffer.from(text).toString("base64url") },
   },
 });
 
@@ -118,7 +145,8 @@ export async function startGoogle(first: Message) {
         { to: header(raw, "To"), label: "SENT", type: "text/html" },
       );
     }
-    const message = inbox.find(({ id }) => pathname.endsWith(`/messages/${id}`));
+    const message = inbox.find(({ id }) => pathname.includes(`/messages/${id}`));
+    if (message?.file && pathname.endsWith("/attachments/file")) return encoded(message.file.text);
     return message ? gmailMessage(message) : {};
   };
 

@@ -18,7 +18,7 @@ import { buildMemoryContext } from "../services/memory-context";
 import { prefetchService } from "../services/prefetch-service";
 import { agentCoordinator } from "../agents/agent-coordinator";
 import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedEmail } from "../../shared/prompt-safety";
-import type { IpcResponse } from "../../shared/types";
+import type { ComposeAttachmentItem, IpcResponse } from "../../shared/types";
 import { DEMO_INBOX_EMAILS } from "../demo/fake-inbox";
 import { createLogger } from "../services/logger";
 
@@ -46,6 +46,7 @@ export function registerDraftsIpc(): void {
         to,
         cc,
         bcc,
+        attachments,
       }: {
         emailId: string;
         body: string;
@@ -53,6 +54,7 @@ export function registerDraftsIpc(): void {
         to?: string[];
         cc?: string[];
         bcc?: string[];
+        attachments?: ComposeAttachmentItem[];
       },
     ): Promise<IpcResponse<void>> => {
       if (useFakeData) {
@@ -61,8 +63,8 @@ export function registerDraftsIpc(): void {
       }
 
       try {
-        if (body) {
-          saveDraftAndSync(emailId, body, "edited", cc, bcc, composeMode, to);
+        if (body || attachments?.length) {
+          saveDraftAndSync(emailId, body, "edited", cc, bcc, composeMode, to, attachments);
         } else {
           // Extract Gmail draft ID synchronously before deleting local record
           const email = getEmail(emailId);

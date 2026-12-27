@@ -50,7 +50,8 @@ test.describe("CC/BCC - useComposeForm Hook", () => {
   });
 
   test("hook send is blocked when no recipients in any field", () => {
-    expect(hookCode).toContain("!hasAnyRecipient");
+    expect(hookCode).toContain("const canSend = hasAnyRecipient && hasContent");
+    expect(hookCode).toContain("if (isSending || !canSend) return null;");
   });
 });
 

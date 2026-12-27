@@ -41,6 +41,8 @@ interface ComposeEditorProps {
   onAddToCc?: (email: string, name?: string) => void;
   /** Recipient email for snippet variable resolution */
   recipientEmail?: string;
+  /** Runs on Escape, unless a list of suggestions takes it to close itself. */
+  onEscape?: () => void;
 }
 
 /**
@@ -145,7 +147,8 @@ interface SnippetContext {
 }
 
 interface SnippetMentionOptions {
-  contextRef: React.RefObject<SnippetContext>;
+  /** A function, because the editor works with a copy of any object it is given. */
+  getContext: () => SnippetContext;
 }
 
 const SnippetMention = Extension.create<SnippetMentionOptions>({
@@ -153,12 +156,12 @@ const SnippetMention = Extension.create<SnippetMentionOptions>({
 
   addOptions() {
     return {
-      contextRef: { current: { snippets: [] } },
+      getContext: () => ({ snippets: [] }),
     };
   },
 
   addProseMirrorPlugins() {
-    const { contextRef } = this.options;
+    const { getContext } = this.options;
 
     const suggestionConfig: Omit<SuggestionOptions<Snippet>, "editor"> = {
       char: ";",
@@ -166,7 +169,7 @@ const SnippetMention = Extension.create<SnippetMentionOptions>({
       // Only trigger after whitespace or at the start of a line (not mid-word like "review this;")
       allowedPrefixes: [" "],
       items: ({ query }): Snippet[] => {
-        const all = contextRef.current?.snippets ?? [];
+        const all = getContext().snippets;
         if (!query) return all;
         const q = query.toLowerCase();
         return all.filter(
@@ -177,12 +180,8 @@ const SnippetMention = Extension.create<SnippetMentionOptions>({
       },
 
       command: ({ editor, range, props: snippet }) => {
-        const ctx = contextRef.current;
-        const resolved = resolveSnippetVariables(
-          snippet.body,
-          ctx?.recipientEmail,
-          ctx?.senderName,
-        );
+        const { recipientEmail, senderName } = getContext();
+        const resolved = resolveSnippetVariables(snippet.body, recipientEmail, senderName);
         // Check if the body is HTML BEFORE sanitizing — plain text bodies
         // would have angle brackets stripped by DOMPurify
         const isHtml = /<[a-z][\s\S]*>/i.test(resolved);
@@ -260,6 +259,26 @@ const SnippetMention = Extension.create<SnippetMentionOptions>({
   },
 });
 
+/** The editor marks every Escape as handled, so nothing around it can tell. */
+const EscapeKey = Extension.create<{ onEscape: () => void }>({
+  name: "escapeKey",
+  // After the lists of suggestions, which close on it
+  priority: 1,
+
+  addOptions() {
+    return { onEscape: () => {} };
+  },
+
+  addKeyboardShortcuts() {
+    return {
+      Escape: () => {
+        this.options.onEscape();
+        return true;
+      },
+    };
+  },
+});
+
 /** Escape plain text for safe injection into HTML */
 function escapeHtml(str: string): string {
   return str
@@ -312,6 +331,7 @@ export function ComposeEditor({
   caretAt,
   onAddToCc,
   recipientEmail,
+  onEscape,
 }: ComposeEditorProps) {
   const isDark = useAppStore((s) => s.resolvedTheme) === "dark";
   const snippets = useAppStore((s) => s.snippets);
@@ -337,7 +357,7 @@ export function ComposeEditor({
   // Stable ref object for the extension (created once)
   const stableRef = useMemo(() => onAddToCcRef, []);
 
-  // Snippet suggestion context (stable ref, extension reads latest via ref)
+  // Snippet suggestion context (extension reads latest via ref)
   const snippetContextRef = useRef<SnippetContext>({
     snippets: accountSnippets,
     recipientEmail,
@@ -346,7 +366,9 @@ export function ComposeEditor({
   useEffect(() => {
     snippetContextRef.current = { snippets: accountSnippets, recipientEmail, senderName };
   }, [accountSnippets, recipientEmail, senderName]);
-  const stableContextRef = useMemo(() => snippetContextRef, []);
+
+  const onEscapeRef = useRef(onEscape);
+  onEscapeRef.current = onEscape;
 
   const editor = useEditor({
     extensions: [
@@ -378,7 +400,10 @@ export function ComposeEditor({
         onAddToCcRef: stableRef,
       }),
       SnippetMention.configure({
-        contextRef: stableContextRef,
+        getContext: () => snippetContextRef.current,
+      }),
+      EscapeKey.configure({
+        onEscape: () => onEscapeRef.current?.(),
       }),
     ],
     content: initialContent,

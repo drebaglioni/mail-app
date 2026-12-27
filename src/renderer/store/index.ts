@@ -16,6 +16,7 @@ import type {
   ScheduledMessageStats,
   SendMessageOptions,
   LocalDraft,
+  ComposeAttachmentItem,
   AutomatedCategory,
   AutomatedFilter,
 } from "../../shared/types";
@@ -57,6 +58,9 @@ export type RestoredDraft = {
   cc?: string[];
   bcc?: string[];
   subject?: string;
+  attachments?: ComposeAttachmentItem[];
+  /** Its sending was undone, so what it says isn't stored anywhere. */
+  isUnsaved?: boolean;
   localDraftId?: string; // Set when editing a local_draft (compose_new_email)
   /** When true, skip auto-focusing the compose editor (e.g. auto-opened pre-existing drafts). */
   skipAutoFocus?: boolean;
@@ -173,8 +177,11 @@ export type UndoSendItem = {
     cc?: string[];
     bcc?: string[];
     subject?: string;
+    attachments?: ComposeAttachmentItem[];
     optimisticEmailId?: string; // Remove this phantom email from the store on undo
   };
+  /** The drafts in its conversation, which undo puts back. */
+  drafts?: Array<Pick<DashboardEmail, "id" | "draft">>;
 };
 
 // Undo archive/delete queue item
@@ -516,7 +523,7 @@ interface AppState {
 
   // Undo send actions
   setUndoSendDelay: (seconds: number) => void;
-  addUndoSend: (item: UndoSendItem) => void;
+  addUndoSend: (item: Omit<UndoSendItem, "drafts">) => void;
   removeUndoSend: (id: string) => void;
 
   // Send & Archive action
@@ -1501,7 +1508,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   // Undo send actions
   setUndoSendDelay: (seconds) => set({ undoSendDelaySeconds: seconds }),
   setSendAndArchive: (enabled) => set({ sendAndArchive: enabled }),
-  addUndoSend: (item) => set((state) => ({ undoSendQueue: [...state.undoSendQueue, item] })),
+  addUndoSend: (item) =>
+    set((state) => {
+      const threadId = item.composeContext?.threadId;
+      const drafts = state.emails
+        .filter((email) => email.draft && email.threadId === threadId)
+        .map(({ id, draft }) => ({ id, draft }));
+      return { undoSendQueue: [...state.undoSendQueue, { ...item, drafts }] };
+    }),
   removeUndoSend: (id) =>
     set((state) => ({ undoSendQueue: state.undoSendQueue.filter((i) => i.id !== id) })),
 

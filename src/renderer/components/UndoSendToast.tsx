@@ -25,7 +25,10 @@ function UndoSendToastItem({ item }: { item: UndoSendItem }) {
     sentRef.current = true;
 
     try {
-      const response = await window.api.compose.send(item.sendOptions);
+      const response = await window.api.compose.send({
+        ...item.sendOptions,
+        sentAt: item.scheduledAt,
+      });
       if (!response.success) {
         setSendError(response.error);
         sentRef.current = false;
@@ -118,6 +121,7 @@ function UndoSendToastItem({ item }: { item: UndoSendItem }) {
           ...(s.inlineReplyToEmailId === optimisticId ? { inlineReplyToEmailId: null } : {}),
         }));
       }
+      for (const { id, draft } of item.drafts ?? []) store.updateEmail(id, { draft });
       if (ctx.threadId) {
         store.setSelectedThreadId(ctx.threadId);
       }
@@ -132,6 +136,8 @@ function UndoSendToastItem({ item }: { item: UndoSendItem }) {
         cc: ctx.cc,
         bcc: ctx.bcc,
         subject: ctx.subject,
+        attachments: ctx.attachments,
+        isUnsaved: true,
       });
     }
 

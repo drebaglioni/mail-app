@@ -55,8 +55,9 @@ const api = {
       to?: string[],
       cc?: string[],
       bcc?: string[],
+      attachments?: unknown[],
     ): Promise<unknown> =>
-      ipcRenderer.invoke("drafts:save", { emailId, body, composeMode, to, cc, bcc }),
+      ipcRenderer.invoke("drafts:save", { emailId, body, composeMode, to, cc, bcc, attachments }),
     refine: (emailId: string, currentDraft: string, critique: string): Promise<unknown> =>
       ipcRenderer.invoke("drafts:refine", { emailId, currentDraft, critique }),
     rerunAgent: (emailId: string): Promise<unknown> =>

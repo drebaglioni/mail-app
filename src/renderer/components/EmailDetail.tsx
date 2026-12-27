@@ -61,7 +61,6 @@ import type {
   ReplyInfo,
   IpcResponse,
   AttachmentMeta,
-  LocalDraft,
   Memory,
   MemoryScope,
 } from "../../shared/types";
@@ -70,6 +69,7 @@ import { useBeforeClosing } from "../hooks/useBeforeClosing";
 import { useComposeForm } from "../hooks/useComposeForm";
 import { THREAD_NAV_EVENT } from "../hooks/useKeyboardShortcuts";
 import type { ComposeFormState } from "../hooks/useComposeForm";
+import { keepLocalDraft } from "../inbox/local-drafts";
 import { ComposeToolbar } from "./ComposeToolbar";
 import { FromSelector } from "./FromSelector";
 import { CrossAccountFromSelector } from "./CrossAccountFromSelector";
@@ -1004,6 +1004,15 @@ interface SentMessageInfo {
   attachments?: AttachmentMeta[];
 }
 
+/** Without files, nothing about them has changed. */
+type InlineReplyContent = Pick<ComposeFormState, "bodyHtml" | "bodyText"> &
+  Partial<Pick<ComposeFormState, "attachments">>;
+
+function toRestore(draft: NonNullable<DashboardEmail["draft"]>): RestoredDraft {
+  const { body, to, cc, bcc, attachments } = draft;
+  return { bodyHtml: draftBodyToHtml(body), bodyText: body, to, cc, bcc, attachments };
+}
+
 // Inline reply/forward component
 function InlineReply({
   replyInfo,
@@ -1030,7 +1039,7 @@ function InlineReply({
   replyToEmailId: string;
   onSend: (sentInfo: SentMessageInfo) => void;
   onCancel: () => void;
-  onContentChange?: (content: { bodyHtml: string; bodyText: string }) => void;
+  onContentChange?: (content: InlineReplyContent) => void;
   onToChange?: (to: string[]) => void;
   onCcChange?: (cc: string[]) => void;
   onBccChange?: (bcc: string[]) => void;
@@ -1065,15 +1074,22 @@ function InlineReply({
     initialBcc: restoredDraft?.bcc !== undefined ? restoredDraft.bcc : [],
     initialBodyHtml: restoredDraft?.bodyHtml || "",
     initialBodyText: restoredDraft?.bodyText || "",
+    initialAttachments: restoredDraft?.attachments,
     replyInfo,
     isForward,
     composeMode,
     replyToEmailId,
-    forwardAttachmentSource:
-      isForward && replyInfo.forwardedAttachments?.length
-        ? { emailId: replyToEmailId, accountId }
-        : undefined,
   });
+
+  // Files are part of what was written. After an undone send, none of it is stored.
+  const fileIds = form.composeAttachments.map(({ id }) => id).join("|");
+  const storedFileIds = useRef(restoredDraft?.isUnsaved ? undefined : fileIds);
+  useEffect(() => {
+    if (fileIds === storedFileIds.current) return;
+    storedFileIds.current = undefined;
+    const { bodyHtml, bodyText, attachments } = form.getFormState();
+    onContentChange?.({ bodyHtml, bodyText, attachments });
+  }, [fileIds]);
 
   // Merge external nameMap (from thread context) with autocomplete-derived nameMap
   const mergedNameMap = useMemo(() => {
@@ -1412,6 +1428,7 @@ function InlineReply({
           cc: form.cc.length > 0 ? form.cc : undefined,
           bcc: form.bcc.length > 0 ? form.bcc : undefined,
           subject: replyInfo.subject,
+          attachments: form.composeAttachments,
           optimisticEmailId: optimisticId,
         },
       });
@@ -1495,9 +1512,10 @@ function InlineReply({
   const handleScheduleSend = useCallback(
     async (scheduledAt: number) => {
       const success = await form.scheduleSend(scheduledAt);
-      if (success) onCancel();
+      // Kept as a draft too, it would be sent twice
+      if (success) (onDiscardDraft ?? onCancel)();
     },
-    [form.scheduleSend, onCancel],
+    [form.scheduleSend, onDiscardDraft, onCancel],
   );
 
   const [showQuotedContent, setShowQuotedContent] = useState(false);
@@ -1964,6 +1982,7 @@ function NewEmailCompose({
     initialSubject: initialDraft?.subject || "",
     initialBodyHtml: initialDraft?.bodyHtml || "",
     initialBodyText: initialDraft?.bodyText || "",
+    initialAttachments: initialDraft?.attachments,
   });
 
   // Watch for external updates to this draft (e.g. from the agent's update_draft tool).
@@ -2369,7 +2388,6 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
     closeCompose,
     openCompose,
     removeLocalDraft,
-    addLocalDraft,
   } = useAppStore();
 
   const addRecentlyRepliedThread = useAppStore((s) => s.addRecentlyRepliedThread);
@@ -2402,13 +2420,9 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
   const [isLoadingReplyInfo, setIsLoadingReplyInfo] = useState(false);
   const [restoredDraft, setRestoredDraft] = useState<RestoredDraft | null>(null);
   // Track inline reply content so we can save as draft on close
-  const inlineReplyContentRef = useRef<{
-    bodyHtml: string;
-    bodyText: string;
-    to?: string[];
-    cc?: string[];
-    bcc?: string[];
-  } | null>(null);
+  const inlineReplyContentRef = useRef<
+    (InlineReplyContent & { to?: string[]; cc?: string[]; bcc?: string[] }) | null
+  >(null);
   // Ref to the latest email so cleanup effects can save drafts for the correct email
   const latestEmailRef = useRef<ReturnType<typeof threadEmails.at> | null>(null);
   // Ref to current compose mode so savePendingDraft can persist it without re-creating
@@ -2734,7 +2748,8 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
     const content = inlineReplyContentRef.current;
     const email = latestEmailRef.current;
     const mode = inlineComposeModeRef.current;
-    if (content?.bodyText.trim() && email) {
+    const hasOwnFile = content?.attachments?.some(({ path }) => path !== undefined);
+    if (content && (content.bodyText.trim() || hasOwnFile) && email) {
       updateEmail(email.id, {
         draft: {
           ...email.draft,
@@ -2747,6 +2762,7 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
           ...(content.bcc !== undefined
             ? { bcc: content.bcc.length ? content.bcc : undefined }
             : {}),
+          ...(content.attachments ? { attachments: content.attachments } : {}),
         },
       });
       window.api.drafts.save(
@@ -2756,6 +2772,7 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
         content.to,
         content.cc,
         content.bcc,
+        content.attachments,
       );
     }
     inlineReplyContentRef.current = null;
@@ -2853,7 +2870,8 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
   // Uses a ref to ensure we only auto-open once per thread visit (so closing
   // the editor manually doesn't cause it to re-open).
   useEffect(() => {
-    if (!draftEmail?.draft?.body || !replyTargetEmailId) return;
+    const draft = draftEmail?.draft;
+    if (!draft || !(draft.body || draft.attachments?.length) || !replyTargetEmailId) return;
     // Don't auto-open without a valid thread context — avoids render loops
     // when selectedEmailId is set but selectedThreadId hasn't been set yet.
     if (!selectedThreadId) return;
@@ -2862,20 +2880,13 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
     // Don't re-open if the editor is already active for this thread
     if (inlineReplyInfo || composeState?.isOpen) return;
     autoOpenedThreadRef.current = draftEmail.threadId ?? null;
-    const bodyHtml = draftBodyToHtml(draftEmail.draft.body);
     // Restore the compose mode that was active when the draft was saved
-    const mode = draftEmail.draft.composeMode ?? "reply-all";
-    openCompose(mode, replyTargetEmailId, {
-      bodyHtml,
-      bodyText: draftEmail.draft.body,
-      to: draftEmail.draft.to,
-      cc: draftEmail.draft.cc,
-      bcc: draftEmail.draft.bcc,
-      skipAutoFocus: true,
-    });
+    const mode = draft.composeMode ?? "reply-all";
+    openCompose(mode, replyTargetEmailId, { ...toRestore(draft), skipAutoFocus: true });
   }, [
     draftEmail?.threadId,
     draftEmail?.draft?.body,
+    draftEmail?.draft?.attachments,
     replyTargetEmailId,
     inlineReplyInfo,
     composeState?.isOpen,
@@ -2957,28 +2968,20 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
         // Find the email in the thread that has a draft (may not be the latest)
         const threadId = storeEmails.find((e) => e.id === composeState.replyToEmailId)?.threadId;
         // A drafted reply must not be forwarded to someone else, or the reverse
-        const threadDraftEmail = threadId
+        const threadDraft = threadId
           ? storeEmails.find(
               (e) =>
                 e.threadId === threadId &&
-                e.draft?.body &&
+                (e.draft?.body || e.draft?.attachments?.length) &&
                 (e.draft.composeMode === "forward") === (mode === "forward"),
-            )
+            )?.draft
           : undefined;
 
         // Capture restored draft before closeCompose clears composeState.
         // If no explicit restoredDraft, check if the email already has a saved draft to restore.
-        let restored = composeState.restoredDraft ?? null;
-        if (!restored && threadDraftEmail?.draft?.body) {
-          restored = {
-            bodyHtml: draftBodyToHtml(threadDraftEmail.draft.body),
-            bodyText: threadDraftEmail.draft.body,
-            to: threadDraftEmail.draft.to,
-            cc: threadDraftEmail.draft.cc,
-            bcc: threadDraftEmail.draft.bcc,
-          };
-        }
-        setRestoredDraft(restored);
+        setRestoredDraft(
+          composeState.restoredDraft ?? (threadDraft ? toRestore(threadDraft) : null),
+        );
         setInlineComposeMode(mode);
         setInlineReplyToEmailId(composeState.replyToEmailId);
 
@@ -3196,66 +3199,25 @@ function EmailDetailInner({ isFullView = false }: EmailDetailProps) {
     }
   };
 
-  const handleNewEmailCancel = async (
-    formState: {
-      to: string[];
-      cc: string[];
-      bcc: string[];
-      subject: string;
-      bodyHtml: string;
-      bodyText: string;
-    },
-    cancelFromAccountId: string,
-  ) => {
+  const handleNewEmailCancel = async (formState: ComposeFormState, cancelFromAccountId: string) => {
     const hasContent =
       formState.to.length > 0 ||
       formState.subject.trim() ||
       formState.bodyText.trim() ||
-      formState.bodyHtml.replace(/<[^>]*>/g, "").trim();
-    const existingDraftId = composeState?.restoredDraft?.localDraftId;
-
-    if (hasContent && cancelFromAccountId) {
-      if (existingDraftId) {
-        // Update existing draft with current form state
-        await window.api.compose.updateLocalDraft(existingDraftId, {
-          to: formState.to,
-          cc: formState.cc.length > 0 ? formState.cc : undefined,
-          bcc: formState.bcc.length > 0 ? formState.bcc : undefined,
-          subject: formState.subject,
-          bodyHtml: formState.bodyHtml,
-          bodyText: formState.bodyText,
-        } as Record<string, unknown>);
-        // Update in store too
-        useAppStore.getState().updateLocalDraft(existingDraftId, {
-          to: formState.to,
-          cc: formState.cc.length > 0 ? formState.cc : undefined,
-          bcc: formState.bcc.length > 0 ? formState.bcc : undefined,
-          subject: formState.subject,
-          bodyHtml: formState.bodyHtml,
-          bodyText: formState.bodyText,
-          updatedAt: Date.now(),
-        });
-      } else {
-        // Save new draft. The accountId is whatever the user had picked
-        // when cancelling — may differ from the initial newComposeAccountId
-        // if they switched via CrossAccountFromSelector.
-        const result = (await window.api.compose.saveLocalDraft({
-          accountId: cancelFromAccountId,
-          to: formState.to,
-          cc: formState.cc.length > 0 ? formState.cc : undefined,
-          bcc: formState.bcc.length > 0 ? formState.bcc : undefined,
-          subject: formState.subject,
-          bodyHtml: formState.bodyHtml,
-          bodyText: formState.bodyText,
-        })) as IpcResponse<LocalDraft>;
-        if (result.success && result.data) {
-          addLocalDraft(result.data);
-        }
-      }
-    }
-
+      formState.bodyHtml.replace(/<[^>]*>/g, "").trim() ||
+      formState.attachments.length > 0;
     closeCompose();
     setViewMode("split");
+    if (!hasContent || !cancelFromAccountId) return;
+
+    // The accountId is whatever the user had picked when cancelling — may
+    // differ from the initial newComposeAccountId if they switched via
+    // CrossAccountFromSelector.
+    await keepLocalDraft(composeState?.restoredDraft?.localDraftId, cancelFromAccountId, {
+      ...formState,
+      cc: formState.cc.length > 0 ? formState.cc : undefined,
+      bcc: formState.bcc.length > 0 ? formState.bcc : undefined,
+    });
   };
 
   const handleNewEmailDiscard = () => {

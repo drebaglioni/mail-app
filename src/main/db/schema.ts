@@ -90,7 +90,8 @@ CREATE TABLE IF NOT EXISTS drafts (
   cc TEXT,
   bcc TEXT,
   compose_mode TEXT,
-  to_recipients TEXT
+  to_recipients TEXT,
+  attachments TEXT
 );
 
 -- Sent emails for style learning
@@ -161,6 +162,7 @@ CREATE TABLE IF NOT EXISTS local_drafts (
   subject TEXT NOT NULL,
   body_html TEXT NOT NULL,
   body_text TEXT,
+  attachments TEXT,
   is_reply INTEGER DEFAULT 0,
   is_forward INTEGER DEFAULT 0,
   created_at INTEGER NOT NULL,

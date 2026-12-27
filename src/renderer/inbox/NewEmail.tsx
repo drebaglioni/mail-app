@@ -6,9 +6,11 @@ import { trackEvent } from "../services/posthog";
 import { useAppStore, type RestoredDraft } from "../store";
 import { CLOSE_COMPOSE_EVENT } from "./actions";
 import { AddressFields } from "./AddressFields";
+import { Dock } from "./Dock";
 import { FilesToSend } from "./Files";
 import { deleteLocalDraft, keepLocalDraft } from "./local-drafts";
 import { SendLaterMenu } from "./SendLaterMenu";
+import { continueText, focusText } from "./text-cursor";
 
 const orNothing = <T,>(list: T[]) => (list.length > 0 ? list : undefined);
 const isSame = (a: string[] | undefined, b: string[]) => (a ?? []).join() === b.join();
@@ -32,6 +34,7 @@ export function NewEmail({
     initialSubject: restored?.subject ?? "",
     initialBodyHtml: restored?.bodyHtml ?? "",
     initialBodyText: restored?.bodyText ?? "",
+    initialAttachments: restored?.attachments,
   });
   const pageRef = useRef<HTMLElement>(null);
   const subjectRef = useRef<HTMLInputElement>(null);
@@ -52,18 +55,20 @@ export function NewEmail({
   }, [stored]);
 
   const close = () => useAppStore.getState().closeCompose();
+  const isEmpty =
+    form.to.length === 0 &&
+    !form.subject.trim() &&
+    !form.bodyText.trim() &&
+    form.composeAttachments.length === 0;
 
   const keep = () => {
-    const { to, cc, bcc, subject, bodyHtml, bodyText } = form.getFormState();
     close();
-    if (to.length === 0 && !subject.trim() && !bodyText.trim()) return;
+    if (isEmpty) return;
+    const { cc, bcc, ...written } = form.getFormState();
     void keepLocalDraft(draftId, accountId, {
-      to,
+      ...written,
       cc: orNothing(cc),
       bcc: orNothing(bcc),
-      subject,
-      bodyHtml,
-      bodyText,
     });
   };
 
@@ -110,16 +115,21 @@ export function NewEmail({
   const handleKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Escape") return;
     e.stopPropagation();
-    // A list of suggestions takes the first one, to close itself
+    // The text and a list of addresses take it themselves
     if (!e.defaultPrevented) keep();
   };
 
   const accountEmail = useAppStore((s) => s.accounts.find(({ id }) => id === accountId)?.email);
   const isBusy = form.isSending || form.isScheduling;
-  const isEmpty = form.to.length === 0 && !form.subject.trim() && !form.bodyText.trim();
 
   return (
-    <section ref={pageRef} className="inbox-page" aria-label="New email" onKeyDown={handleKeyDown}>
+    <section
+      ref={pageRef}
+      className="inbox-page"
+      aria-label="New email"
+      onKeyDown={handleKeyDown}
+      onMouseDown={continueText}
+    >
       <div className="inbox-read inbox-new">
         <AddressFields
           form={form}
@@ -143,7 +153,7 @@ export function NewEmail({
               if ((e.key !== "Tab" || e.shiftKey) && e.key !== "Enter") return;
               if (e.metaKey || e.ctrlKey) return;
               e.preventDefault();
-              pageRef.current?.querySelector<HTMLElement>(".ProseMirror")?.focus();
+              focusText(pageRef.current);
             }}
           />
         </label>
@@ -156,8 +166,15 @@ export function NewEmail({
               placeholder="Write"
               onAddToCc={form.handleMentionAddToCc}
               recipientEmail={form.to[0]}
+              onEscape={keep}
             />
-            <FilesToSend files={form.composeAttachments} onRemove={form.handleRemoveAttachment} />
+            <FilesToSend
+              files={form.composeAttachments}
+              onRemove={(id) => {
+                form.handleRemoveAttachment(id);
+                focusText(pageRef.current);
+              }}
+            />
           </div>
         </section>
       </div>
@@ -166,7 +183,7 @@ export function NewEmail({
           {form.error}
         </p>
       )}
-      <footer className="inbox-dock">
+      <Dock>
         <button
           className="inbox-primary"
           onClick={() => void send()}
@@ -200,7 +217,7 @@ export function NewEmail({
             Discard
           </button>
         )}
-      </footer>
+      </Dock>
     </section>
   );
 }

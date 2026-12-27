@@ -20,6 +20,7 @@ export function openLocalDraft(draft: LocalDraft): void {
     cc: draft.cc,
     bcc: draft.bcc,
     subject: draft.subject,
+    attachments: draft.attachments,
     localDraftId: draft.id,
   };
 

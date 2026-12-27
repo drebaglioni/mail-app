@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import type { AttachmentMeta, IpcResponse } from "../../shared/types";
+import type { AttachmentMeta, ComposeAttachmentItem, IpcResponse } from "../../shared/types";
 import { useAppStore } from "../store";
 
 declare global {
@@ -23,7 +23,7 @@ declare global {
         getForForward: (
           emailId: string,
           accountId: string,
-        ) => Promise<IpcResponse<Array<{ filename: string; mimeType: string; content: string }>>>;
+        ) => Promise<IpcResponse<Array<{ id: string; content: string }>>>;
       };
     };
   }
@@ -270,15 +270,6 @@ export function EmailAttachmentList({
 /**
  * Compose attachment item - shows attached files with remove button.
  */
-export interface ComposeAttachmentItem {
-  id: string;
-  filename: string;
-  mimeType: string;
-  size: number;
-  path?: string; // local file
-  content?: string; // base64 content (forwarded)
-}
-
 export function ComposeAttachmentList({
   attachments,
   onRemove,

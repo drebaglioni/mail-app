@@ -12,7 +12,12 @@ import {
 } from "react";
 import DOMPurify from "dompurify";
 import { draftBodyToHtml } from "../../shared/draft-utils";
-import type { AttachmentMeta, IpcResponse, ReplyInfo } from "../../shared/types";
+import type {
+  AttachmentMeta,
+  ComposeAttachmentItem,
+  IpcResponse,
+  ReplyInfo,
+} from "../../shared/types";
 import { useAppStore, type ComposeState, type RestoredDraft } from "../store";
 import { ComposeEditor } from "../components/ComposeEditor";
 import { useBeforeClosing } from "../hooks/useBeforeClosing";
@@ -20,11 +25,13 @@ import { useComposeForm } from "../hooks/useComposeForm";
 import { isInputFocused } from "../hooks/useKeyboardShortcuts";
 import { useNotice } from "./notice";
 import { AddressFields } from "./AddressFields";
+import { Dock } from "./Dock";
 import { FilesToSend } from "./Files";
 import { namePeople, type ReplyMode } from "./open-thread";
 import { rememberRequest } from "./remember-request";
 import { RewriteMenu } from "./RewriteMenu";
 import { SendLaterMenu } from "./SendLaterMenu";
+import { focusText } from "./text-cursor";
 import { useSeenAll } from "./use-seen-all";
 
 export type SentReply = {
@@ -45,6 +52,7 @@ export type WrittenReply = {
   to: string[];
   cc: string[];
   bcc: string[];
+  attachments: ComposeAttachmentItem[];
 };
 
 export const answerWithTime = (time: string) => `${time} works for me.`;
@@ -118,12 +126,11 @@ export function Reply({
     initialBcc: draft?.bcc ?? [],
     initialBodyHtml: draft?.bodyHtml ?? "",
     initialBodyText: draft?.bodyText ?? "",
+    initialAttachments: draft?.attachments,
     replyInfo: info,
     isForward,
     composeMode: mode,
     replyToEmailId: emailId,
-    forwardAttachmentSource:
-      isForward && info.forwardedAttachments?.length ? { emailId, accountId } : undefined,
   });
   const names = useMemo(() => new Map([...nameMap, ...form.nameMap]), [nameMap, form.nameMap]);
   const withNames = (addresses: string[]) =>
@@ -143,18 +150,21 @@ export function Reply({
 
   // Kept when it is left behind, but only if the user changed something in it
   const isFinished = useRef(false);
-  const written: WrittenReply = {
-    bodyHtml: form.bodyHtml,
-    bodyText: form.bodyText,
-    to: withNames(form.to),
-    cc: withNames(form.cc),
-    bcc: withNames(form.bcc),
-  };
-  const started = useRef(inOneLine(form.bodyText));
+  const { attachments } = form.getFormState();
+  const hasOwnFile = attachments.some(({ path }) => path !== undefined);
+  const isBlank = !form.bodyText.trim() && !hasOwnFile;
+  const content = [inOneLine(form.bodyText), ...attachments.map(({ id }) => id)].join("|");
+  const kept = useRef(draft?.isUnsaved ? undefined : content);
   const keep = () => {
-    const text = inOneLine(written.bodyText);
-    if (isFinished.current || !text || text === started.current) return;
-    onKeep(written);
+    if (isFinished.current || isBlank || content === kept.current) return;
+    onKeep({
+      bodyHtml: form.bodyHtml,
+      bodyText: form.bodyText,
+      to: withNames(form.to),
+      cc: withNames(form.cc),
+      bcc: withNames(form.bcc),
+      attachments,
+    });
   };
   const leaving = useRef(keep);
   leaving.current = keep;
@@ -195,9 +205,8 @@ export function Reply({
 
   const stopWriting = () => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    if (form.bodyText.trim()) setIsWriting(false);
-    else if (draft?.bodyText) finish(onDiscard);
-    else finish(onClose);
+    if (isBlank) finish(draft ? onDiscard : onClose);
+    else setIsWriting(false);
   };
 
   const replaceText = (html: string, text: string) => {
@@ -248,9 +257,10 @@ export function Reply({
     }
   });
 
+  const canSend = form.canSend && (isForward || !isBlank);
   const send = useCallback(async () => {
     // Mid-rewrite, the text on screen is about to be replaced
-    if (!form.canSend || form.isSending || isRewriting) return;
+    if (!canSend || form.isSending || isRewriting) return;
     const sendOptions = form.buildSendOptions();
     const { undoSendDelaySeconds, addUndoSend, sendAndArchive } = useAppStore.getState();
     const isArchiving = sendAndArchive && !isForward;
@@ -290,6 +300,7 @@ export function Reply({
           cc: orNothing(form.cc),
           bcc: orNothing(form.bcc),
           subject: info.subject,
+          attachments: form.composeAttachments,
           optimisticEmailId: optimisticId,
         },
       });
@@ -309,7 +320,7 @@ export function Reply({
     window.api.emails
       .archiveThread(info.threadId, accountId)
       .catch((error: unknown) => console.error("Couldn’t archive after sending", error));
-  }, [form, isRewriting, isForward, info, mode, emailId, accountId, onSent]);
+  }, [form, canSend, isRewriting, isForward, info, mode, emailId, accountId, onSent]);
 
   const sendOrShow = useRef(() => {});
   sendOrShow.current = () => (hasSeenAll ? void send() : showMore());
@@ -330,7 +341,7 @@ export function Reply({
   const handleKeyDown = (e: ReactKeyboardEvent) => {
     if (e.key !== "Escape") return;
     e.stopPropagation();
-    // A list of suggestions takes the first one, to close itself
+    // The text and a list of addresses take it themselves
     if (!e.defaultPrevented) stopWriting();
   };
 
@@ -341,6 +352,7 @@ export function Reply({
     }
   };
 
+  const placeholder = isForward ? "Add a note" : "Write a reply";
   const recipients = namePeople([...form.to, ...form.cc, ...form.bcc], names);
   const isBusy = form.isSending || form.isScheduling;
 
@@ -374,11 +386,12 @@ export function Reply({
               <ComposeEditor
                 initialContent={editorHtml}
                 onChange={form.handleEditorChange}
-                placeholder={isForward ? "Add a note" : "Write a reply"}
+                placeholder={placeholder}
                 autoFocus={caretAt === undefined && !(isForward && form.to.length === 0)}
                 caretAt={caretAt}
                 onAddToCc={form.handleMentionAddToCc}
                 recipientEmail={form.to[0]}
+                onEscape={stopWriting}
               />
             ) : (
               <div
@@ -394,10 +407,19 @@ export function Reply({
                   e.stopPropagation();
                   startWriting();
                 }}
-                dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(form.bodyHtml) }}
+                data-placeholder={placeholder}
+                dangerouslySetInnerHTML={{
+                  __html: form.bodyText.trim() ? DOMPurify.sanitize(form.bodyHtml) : "",
+                }}
               />
             )}
-            <FilesToSend files={form.composeAttachments} onRemove={form.handleRemoveAttachment} />
+            <FilesToSend
+              files={form.composeAttachments}
+              onRemove={(id) => {
+                form.handleRemoveAttachment(id);
+                focusText(pageRef.current);
+              }}
+            />
             {form.loadingForwardAttachments && <p role="status">Adding files</p>}
           </div>
         </section>
@@ -408,12 +430,12 @@ export function Reply({
           {form.error}
         </p>
       )}
-      <footer className="inbox-dock">
+      <Dock onKeyDown={isWriting ? handleKeyDown : undefined}>
         {hasSeenAll ? (
           <button
             className="inbox-primary"
             onClick={() => void send()}
-            disabled={isBusy || isRewriting || !form.canSend}
+            disabled={isBusy || isRewriting || !canSend}
             title="Send (⌘↵)"
             data-testid="inline-compose-send"
           >
@@ -432,7 +454,7 @@ export function Reply({
         {isWriting ? (
           <>
             <SendLaterMenu
-              isDisabled={isBusy || !form.canSend}
+              isDisabled={isBusy || !canSend}
               onChoose={(at) => {
                 void form.scheduleSend(at).then((isScheduled) => {
                   if (isScheduled) finish(onDiscard);
@@ -445,7 +467,7 @@ export function Reply({
         ) : (
           children
         )}
-      </footer>
+      </Dock>
     </>
   );
 }

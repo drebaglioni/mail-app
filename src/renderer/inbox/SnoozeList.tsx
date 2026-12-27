@@ -8,8 +8,6 @@ export function SnoozeButton() {
   return (
     <button
       className="inbox-snooze-word"
-      // Keeps the open menu's blur from closing it before this click toggles it
-      onMouseDown={(e) => isOpen && e.preventDefault()}
       onClick={() => useAppStore.getState().setShowSnoozeMenu(!isOpen)}
       aria-haspopup="menu"
       aria-expanded={isOpen}

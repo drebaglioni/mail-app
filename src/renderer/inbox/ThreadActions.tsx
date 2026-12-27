@@ -51,8 +51,6 @@ export function ThreadActions({
       {thread && (
         <div className="inbox-more">
           <button
-            // Keeps the open menu's blur from closing it before this click toggles it
-            onMouseDown={(e) => showsMoveMenu && e.preventDefault()}
             onClick={() => setShowMoveMenu(!showsMoveMenu)}
             aria-haspopup="menu"
             aria-expanded={showsMoveMenu}

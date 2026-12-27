@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useAppStore, useSplitFilteredThreads } from "../store";
 import { batchArchive, batchTrash, batchMarkUnread, batchToggleStar } from "./useBatchActions";
 import { markNavigationActive } from "./useSyncBuffer";
+import { openLocalDraft } from "../utils/open-local-draft";
 import { selectSearchThreads } from "../utils/searchResults";
 import { draftMatchesSplit } from "../utils/split-conditions";
 import { trackEvent } from "../services/posthog";
@@ -818,16 +819,7 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
             const draft = localDrafts.find((d) => d.id === selectedDraftId);
             if (draft) {
               e.preventDefault();
-              openCompose("new", undefined, {
-                bodyHtml: draft.bodyHtml,
-                bodyText: draft.bodyText ?? "",
-                to: draft.to,
-                cc: draft.cc,
-                bcc: draft.bcc,
-                subject: draft.subject,
-                localDraftId: draft.id,
-              });
-              setViewMode("full");
+              openLocalDraft(draft);
             }
           } else if (viewMode === "full" && selectedEmailId) {
             e.preventDefault();

@@ -38,6 +38,7 @@ import {
   writeReply,
 } from "./open-thread";
 import { closePage, openPage, usePage } from "./page";
+import { isWritingHere } from "./text-cursor";
 
 // How long "G" waits for the key that says where to go
 const PREFIX_MS = 1000;
@@ -289,7 +290,8 @@ export function useInboxKeys(): void {
           usePage.getState().page !== null;
         // Some keyboards type "#" and "?" with Alt and Shift together
         const isAlt = e.altKey && !e.shiftKey;
-        isHandled = !isElsewhere && !isAlt && !isInputFocused() && press(e);
+        const isTyping = isInputFocused() || isWritingHere();
+        isHandled = !isElsewhere && !isAlt && !isTyping && press(e);
       }
       if (isHandled) e.preventDefault();
     };

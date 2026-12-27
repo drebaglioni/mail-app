@@ -108,9 +108,9 @@ test.describe("useComposeForm — validation allows subject-only send", () => {
     hookCode = readFileSync(path.join(srcDir, "renderer/hooks/useComposeForm.ts"), "utf-8");
   });
 
-  test("send guard requires subject OR body, not both", () => {
-    // The condition blocks only when BOTH body and subject are empty
-    expect(hookCode).toContain("!bodyText.trim() && !subject.trim()");
+  test("sending now and later both need what canSend checks", () => {
+    expect(hookCode).toContain("if (isSending || !canSend) return null;");
+    expect(hookCode).toContain("if (isScheduling || !canSend) return false;");
   });
 
   test("send checks recipients across To/Cc/Bcc", () => {
@@ -120,6 +120,7 @@ test.describe("useComposeForm — validation allows subject-only send", () => {
   });
 
   test("canSend derived value combines recipient and content checks", () => {
+    // Blocks only when BOTH body and subject are empty
     expect(hookCode).toContain("const hasContent = !!bodyText.trim() || !!subject.trim()");
     expect(hookCode).toContain("const canSend = hasAnyRecipient && hasContent");
   });

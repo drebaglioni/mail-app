@@ -632,6 +632,8 @@ export type DashboardEmail = {
     status: "pending" | "created" | "edited";
     createdAt: number;
     composeMode?: "reply" | "reply-all" | "forward";
+    /** Missing if none were ever chosen, so that a forward goes out with all of its files. */
+    attachments?: ComposeAttachmentItem[];
     calendaringResult?: CalendaringResult;
     agentTaskId?: string; // Links to agent_conversation_mirror for trace retrieval
   };
@@ -686,6 +688,18 @@ export type ComposeAttachment = {
   size?: number;
 };
 
+/** A file on an email that is still being written. */
+export const ComposeAttachmentItemSchema = z.object({
+  id: z.string(),
+  filename: z.string(),
+  mimeType: z.string(),
+  size: z.number(),
+  /** Where it is on this computer. Missing for a file of the forwarded email. */
+  path: z.string().optional(),
+});
+
+export type ComposeAttachmentItem = z.infer<typeof ComposeAttachmentItemSchema>;
+
 // Gmail send-as alias (cached from Gmail settings)
 export type SendAsAlias = {
   email: string;
@@ -711,6 +725,8 @@ export type ComposeMessageOptions = {
   recipientNames?: Record<string, string>;
   /** True when this is a forward, so reply-specific side effects (mark-as-read, reanalysis) are skipped */
   isForward?: boolean;
+  /** When the user pressed Send, if it could be undone since. */
+  sentAt?: number;
 };
 
 // Options for sending a message (IPC)
@@ -737,6 +753,7 @@ export const LocalDraftSchema = z.object({
   bodyHtml: z.string(),
   bodyText: z.string().optional(),
   fromAddress: z.string().optional(),
+  attachments: z.array(ComposeAttachmentItemSchema).optional(),
   isReply: z.boolean().default(false),
   isForward: z.boolean().default(false),
   createdAt: z.number(),

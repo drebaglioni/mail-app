@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { returnFocus } from "./text-cursor";
 
 /** A short list of choices. Arrow keys move through it; Escape or clicking away closes it. */
 export function MenuList({
@@ -14,11 +15,20 @@ export function MenuList({
   children: ReactNode;
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
+  const [opener] = useState(() => document.activeElement);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const menu = menuRef.current;
-    if (!menu || menu.contains(document.activeElement)) return;
-    menu.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+    if (!menu) return;
+    if (!menu.contains(document.activeElement)) {
+      menu.querySelector<HTMLElement>("input, button:not(:disabled)")?.focus();
+    }
+    return () => {
+      // Back to the text or the button it was opened from. A row of the list would only
+      // show that it has the focus, which nothing needs.
+      const isWanted = opener?.closest(".inbox-page, .inbox-more");
+      if (opener && isWanted && menu.contains(document.activeElement)) returnFocus(opener);
+    };
   }, []);
 
   return (
@@ -102,8 +112,8 @@ export function WordMenu({
         aria-haspopup="menu"
         aria-expanded={isOpen}
         disabled={isDisabled}
-        // Keeps the open menu's blur from closing it before this click toggles it
-        onMouseDown={(e) => isOpen && e.preventDefault()}
+        // Would close the open menu before the click does, or take the cursor out of a text
+        onMouseDown={(e) => e.preventDefault()}
         onClick={() => setIsOpen(!isOpen)}
       >
         {word}

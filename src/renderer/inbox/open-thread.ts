@@ -42,8 +42,8 @@ export function findDraft(
 ): { owner: DashboardEmail; mode: ReplyMode } | undefined {
   const ownLatest = Math.max(...emails.filter(isMine).map((email) => Date.parse(email.date)));
   const drafts = emails.flatMap((owner) => {
-    if (!owner.draft?.body) return [];
-    const { composeMode, status } = owner.draft;
+    const { body, attachments, composeMode, status } = owner.draft ?? {};
+    if (!body && !attachments?.length) return [];
     // Answered since, maybe from a phone, so what Exo wrote would say it twice
     if (status !== "edited" && ownLatest > Date.parse(owner.date)) return [];
     const mode: ReplyMode =

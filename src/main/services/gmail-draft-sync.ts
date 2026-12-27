@@ -13,6 +13,7 @@ import {
 } from "../db";
 import { getEmailSyncService } from "../ipc/sync.ipc";
 import { getConfig } from "../ipc/settings.ipc";
+import type { ComposeAttachmentItem } from "../../shared/types";
 import type { GmailClient } from "./gmail-client";
 import { createLogger } from "./logger";
 import { finishBeforeQuitting } from "./unfinished-work";
@@ -77,8 +78,9 @@ export async function syncDraftToGmail(
     }
 
     // Stop here if sync is disabled — old draft was cleaned up above,
-    // but we don't create a new Gmail draft.
-    if (!syncEnabled) return;
+    // but we don't create a new Gmail draft. Nor for a draft that is only files,
+    // since they stay here and an empty one would say nothing.
+    if (!syncEnabled || !body) return;
 
     const isForward = composeMode === "forward";
 
@@ -139,6 +141,7 @@ export function saveDraftAndSync(
   bcc?: string[],
   composeMode?: string,
   to?: string[],
+  attachments?: ComposeAttachmentItem[],
 ): void {
   // Read old Gmail draft ID BEFORE saveDraft clears it
   const oldGmailDraftId = getEmail(emailId)?.draft?.gmailDraftId;
@@ -147,13 +150,18 @@ export function saveDraftAndSync(
   // COALESCE logic preserves DB values for omitted fields (e.g. cc/bcc when
   // only composeMode/to are provided).
   const hasOptions =
-    to !== undefined || cc !== undefined || bcc !== undefined || composeMode !== undefined;
+    to !== undefined ||
+    cc !== undefined ||
+    bcc !== undefined ||
+    composeMode !== undefined ||
+    attachments !== undefined;
   const draftOptions = hasOptions
     ? {
         ...(to !== undefined ? { to } : {}),
         ...(cc !== undefined ? { cc } : {}),
         ...(bcc !== undefined ? { bcc } : {}),
         ...(composeMode !== undefined ? { composeMode } : {}),
+        ...(attachments !== undefined ? { attachments } : {}),
       }
     : undefined;
   saveDraft(emailId, body, status, undefined, draftOptions);

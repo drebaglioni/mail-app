@@ -436,7 +436,7 @@ export function getEmail(emailId: string): DashboardEmail | null {
       e.to_address as "to", e.cc_address as "cc", e.bcc_address as "bcc", e.body, e.snippet, e.date, e.label_ids as labelIds, e.attachments as attachmentsJson,
       e.message_id as messageId, e.in_reply_to as inReplyTo, e.archive_kept as archiveKept,
       a.needs_reply as needsReply, a.reason, a.sender_type as senderType, a.automated_category as automatedCategory, a.analyzed_at as analyzedAt, a.wants, a.ask,
-      d.draft_body as draftBody, d.gmail_draft_id as gmailDraftId, d.status as draftStatus, d.created_at as draftCreatedAt, d.agent_task_id as agentTaskId, d.to_recipients as draftTo, d.cc as draftCc, d.bcc as draftBcc, d.compose_mode as draftComposeMode
+      d.draft_body as draftBody, d.gmail_draft_id as gmailDraftId, d.status as draftStatus, d.created_at as draftCreatedAt, d.agent_task_id as agentTaskId, d.to_recipients as draftTo, d.cc as draftCc, d.bcc as draftBcc, d.compose_mode as draftComposeMode, d.attachments as draftAttachments
     FROM emails e
     LEFT JOIN analyses a ON e.id = a.email_id
     LEFT JOIN drafts d ON e.id = d.email_id
@@ -461,7 +461,7 @@ export function getAllEmails(accountId?: string): DashboardEmail[] {
       e.to_address as "to", e.cc_address as "cc", e.bcc_address as "bcc", '' as body, e.snippet, e.date, e.label_ids as labelIds, e.attachments as attachmentsJson,
       e.message_id as messageId, e.in_reply_to as inReplyTo, e.archive_kept as archiveKept,
       a.needs_reply as needsReply, a.reason, a.sender_type as senderType, a.automated_category as automatedCategory, a.analyzed_at as analyzedAt, a.wants, a.ask,
-      d.draft_body as draftBody, d.gmail_draft_id as gmailDraftId, d.status as draftStatus, d.created_at as draftCreatedAt, d.agent_task_id as agentTaskId, d.to_recipients as draftTo, d.cc as draftCc, d.bcc as draftBcc, d.compose_mode as draftComposeMode
+      d.draft_body as draftBody, d.gmail_draft_id as gmailDraftId, d.status as draftStatus, d.created_at as draftCreatedAt, d.agent_task_id as agentTaskId, d.to_recipients as draftTo, d.cc as draftCc, d.bcc as draftBcc, d.compose_mode as draftComposeMode, d.attachments as draftAttachments
     FROM emails e
     LEFT JOIN analyses a ON e.id = a.email_id
     LEFT JOIN drafts d ON e.id = d.email_id
@@ -510,7 +510,7 @@ export function getInboxEmails(accountId?: string): DashboardEmail[] {
       e.to_address as "to", e.cc_address as "cc", e.bcc_address as "bcc", '' as body, e.snippet, e.date, e.label_ids as labelIds, e.attachments as attachmentsJson,
       e.message_id as messageId, e.in_reply_to as inReplyTo, e.archive_kept as archiveKept,
       a.needs_reply as needsReply, a.reason, a.sender_type as senderType, a.automated_category as automatedCategory, a.analyzed_at as analyzedAt, a.wants, a.ask,
-      d.draft_body as draftBody, d.gmail_draft_id as gmailDraftId, d.status as draftStatus, d.created_at as draftCreatedAt, d.agent_task_id as agentTaskId, d.to_recipients as draftTo, d.cc as draftCc, d.bcc as draftBcc, d.compose_mode as draftComposeMode`;
+      d.draft_body as draftBody, d.gmail_draft_id as gmailDraftId, d.status as draftStatus, d.created_at as draftCreatedAt, d.agent_task_id as agentTaskId, d.to_recipients as draftTo, d.cc as draftCc, d.bcc as draftBcc, d.compose_mode as draftComposeMode, d.attachments as draftAttachments`;
   const fromJoins = `
     FROM emails e
     LEFT JOIN analyses a ON e.id = a.email_id
@@ -648,7 +648,7 @@ export function getSentEmails(accountId: string): DashboardEmail[] {
       e.to_address as "to", e.cc_address as "cc", e.bcc_address as "bcc", '' as body, e.snippet, e.date, e.label_ids as labelIds, e.attachments as attachmentsJson,
       e.message_id as messageId, e.in_reply_to as inReplyTo, e.archive_kept as archiveKept,
       a.needs_reply as needsReply, a.reason, a.sender_type as senderType, a.automated_category as automatedCategory, a.analyzed_at as analyzedAt, a.wants, a.ask,
-      d.draft_body as draftBody, d.gmail_draft_id as gmailDraftId, d.status as draftStatus, d.created_at as draftCreatedAt, d.agent_task_id as agentTaskId, d.to_recipients as draftTo, d.cc as draftCc, d.bcc as draftBcc, d.compose_mode as draftComposeMode
+      d.draft_body as draftBody, d.gmail_draft_id as gmailDraftId, d.status as draftStatus, d.created_at as draftCreatedAt, d.agent_task_id as agentTaskId, d.to_recipients as draftTo, d.cc as draftCc, d.bcc as draftBcc, d.compose_mode as draftComposeMode, d.attachments as draftAttachments
     FROM emails e
     LEFT JOIN analyses a ON e.id = a.email_id
     LEFT JOIN drafts d ON e.id = d.email_id
@@ -680,7 +680,7 @@ export function getEmailsByThread(threadId: string, accountId?: string): Dashboa
       e.to_address as "to", e.cc_address as "cc", e.bcc_address as "bcc", e.body, e.snippet, e.date, e.label_ids as labelIds, e.attachments as attachmentsJson,
       e.message_id as messageId, e.in_reply_to as inReplyTo, e.archive_kept as archiveKept,
       a.needs_reply as needsReply, a.reason, a.sender_type as senderType, a.automated_category as automatedCategory, a.analyzed_at as analyzedAt, a.wants, a.ask,
-      d.draft_body as draftBody, d.gmail_draft_id as gmailDraftId, d.status as draftStatus, d.created_at as draftCreatedAt, d.agent_task_id as agentTaskId, d.to_recipients as draftTo, d.cc as draftCc, d.bcc as draftBcc, d.compose_mode as draftComposeMode
+      d.draft_body as draftBody, d.gmail_draft_id as gmailDraftId, d.status as draftStatus, d.created_at as draftCreatedAt, d.agent_task_id as agentTaskId, d.to_recipients as draftTo, d.cc as draftCc, d.bcc as draftBcc, d.compose_mode as draftComposeMode, d.attachments as draftAttachments
     FROM emails e
     LEFT JOIN analyses a ON e.id = a.email_id
     LEFT JOIN drafts d ON e.id = d.email_id
@@ -713,7 +713,7 @@ export function getEmailsByIds(ids: string[]): DashboardEmail[] {
       e.to_address as "to", e.cc_address as "cc", e.bcc_address as "bcc", e.body, e.snippet, e.date, e.label_ids as labelIds, e.attachments as attachmentsJson,
       e.message_id as messageId, e.in_reply_to as inReplyTo, e.archive_kept as archiveKept,
       a.needs_reply as needsReply, a.reason, a.sender_type as senderType, a.automated_category as automatedCategory, a.analyzed_at as analyzedAt, a.wants, a.ask,
-      d.draft_body as draftBody, d.gmail_draft_id as gmailDraftId, d.status as draftStatus, d.created_at as draftCreatedAt, d.agent_task_id as agentTaskId, d.to_recipients as draftTo, d.cc as draftCc, d.bcc as draftBcc, d.compose_mode as draftComposeMode
+      d.draft_body as draftBody, d.gmail_draft_id as gmailDraftId, d.status as draftStatus, d.created_at as draftCreatedAt, d.agent_task_id as agentTaskId, d.to_recipients as draftTo, d.cc as draftCc, d.bcc as draftBcc, d.compose_mode as draftComposeMode, d.attachments as draftAttachments
     FROM emails e
     LEFT JOIN analyses a ON e.id = a.email_id
     LEFT JOIN drafts d ON e.id = d.email_id
@@ -1239,7 +1239,10 @@ function rowToDashboardEmail(row: Record<string, unknown>): DashboardEmail {
     };
   }
 
-  if (row.draftBody != null && (row.draftBody as string) !== "") {
+  const draftAttachments: ComposeAttachmentItem[] | undefined = row.draftAttachments
+    ? JSON.parse(row.draftAttachments as string)
+    : undefined;
+  if (row.draftBody || draftAttachments?.length) {
     let draftTo: string[] | undefined;
     let draftCc: string[] | undefined;
     let draftBcc: string[] | undefined;
@@ -1282,6 +1285,7 @@ function rowToDashboardEmail(row: Record<string, unknown>): DashboardEmail {
       ...(draftTo?.length ? { to: draftTo } : {}),
       ...(draftCc?.length ? { cc: draftCc } : {}),
       ...(draftBcc?.length ? { bcc: draftBcc } : {}),
+      ...(draftAttachments ? { attachments: draftAttachments } : {}),
     };
   }
 
@@ -1357,7 +1361,13 @@ export function saveDraft(
   draftBody: string,
   status: string = "pending",
   gmailDraftId?: string,
-  options?: { to?: string[]; cc?: string[]; bcc?: string[]; composeMode?: string },
+  options?: {
+    to?: string[];
+    cc?: string[];
+    bcc?: string[];
+    composeMode?: string;
+    attachments?: ComposeAttachmentItem[];
+  },
 ): void {
   const db = getDatabase();
   // Use INSERT ... ON CONFLICT to preserve agent_task_id on updates.
@@ -1387,8 +1397,8 @@ export function saveDraft(
       ? "excluded.compose_mode"
       : "COALESCE(excluded.compose_mode, drafts.compose_mode)";
   const stmt = db.prepare(`
-    INSERT INTO drafts (email_id, draft_body, gmail_draft_id, status, created_at, to_recipients, cc, bcc, compose_mode)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO drafts (email_id, draft_body, gmail_draft_id, status, created_at, to_recipients, cc, bcc, compose_mode, attachments)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(email_id) DO UPDATE SET
       draft_body = excluded.draft_body,
       gmail_draft_id = excluded.gmail_draft_id,
@@ -1397,7 +1407,8 @@ export function saveDraft(
       to_recipients = ${updateTo},
       cc = ${updateCc},
       bcc = ${updateBcc},
-      compose_mode = ${updateComposeMode}
+      compose_mode = ${updateComposeMode},
+      attachments = COALESCE(excluded.attachments, drafts.attachments)
   `);
   stmt.run(
     emailId,
@@ -1409,6 +1420,7 @@ export function saveDraft(
     ccJson,
     bccJson,
     composeMode,
+    options?.attachments ? JSON.stringify(options.attachments) : null,
   );
 }
 
@@ -1481,12 +1493,15 @@ export function getThreadDrafts(
   emailId: string;
   gmailDraftId: string | null;
   status: string;
+  createdAt: number;
+  composeMode: string | null;
 }> {
   const db = getDatabase();
   return db
     .prepare(
       `
-    SELECT d.email_id AS emailId, d.gmail_draft_id AS gmailDraftId, d.status
+    SELECT d.email_id AS emailId, d.gmail_draft_id AS gmailDraftId, d.status,
+           d.created_at AS createdAt, d.compose_mode AS composeMode
     FROM drafts d
     JOIN emails e ON d.email_id = e.id
     WHERE e.thread_id = ? AND e.account_id = ?
@@ -1496,6 +1511,8 @@ export function getThreadDrafts(
     emailId: string;
     gmailDraftId: string | null;
     status: string;
+    createdAt: number;
+    composeMode: string | null;
   }>;
 }
 
@@ -2712,7 +2729,7 @@ export function deleteNeedsAuthEnrichments(extensionId: string): number {
 // Local draft operations (for compose)
 // ============================================
 
-import type { ComposeAttachment, LocalDraft } from "../../shared/types";
+import type { ComposeAttachment, ComposeAttachmentItem, LocalDraft } from "../../shared/types";
 
 export function saveLocalDraft(draft: LocalDraft): void {
   const db = getDatabase();
@@ -2720,10 +2737,10 @@ export function saveLocalDraft(draft: LocalDraft): void {
     INSERT OR REPLACE INTO local_drafts (
       id, account_id, gmail_draft_id, thread_id, in_reply_to,
       to_addresses, cc_addresses, bcc_addresses, subject,
-      body_html, body_text, from_address, is_reply, is_forward,
+      body_html, body_text, from_address, attachments, is_reply, is_forward,
       created_at, updated_at, synced_at
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   stmt.run(
     draft.id,
@@ -2738,6 +2755,7 @@ export function saveLocalDraft(draft: LocalDraft): void {
     draft.bodyHtml,
     draft.bodyText || null,
     draft.fromAddress || null,
+    draft.attachments ? JSON.stringify(draft.attachments) : null,
     draft.isReply ? 1 : 0,
     draft.isForward ? 1 : 0,
     draft.createdAt,
@@ -2754,7 +2772,7 @@ export function getLocalDraft(draftId: string): LocalDraft | null {
            to_addresses as toAddresses, cc_addresses as ccAddresses,
            bcc_addresses as bccAddresses, subject,
            body_html as bodyHtml, body_text as bodyText,
-           from_address as fromAddress,
+           from_address as fromAddress, attachments,
            is_reply as isReply, is_forward as isForward,
            created_at as createdAt, updated_at as updatedAt,
            synced_at as syncedAt
@@ -2774,7 +2792,7 @@ export function getLocalDrafts(accountId?: string): LocalDraft[] {
            to_addresses as toAddresses, cc_addresses as ccAddresses,
            bcc_addresses as bccAddresses, subject,
            body_html as bodyHtml, body_text as bodyText,
-           from_address as fromAddress,
+           from_address as fromAddress, attachments,
            is_reply as isReply, is_forward as isForward,
            created_at as createdAt, updated_at as updatedAt,
            synced_at as syncedAt
@@ -2820,6 +2838,7 @@ function rowToLocalDraft(row: Record<string, unknown>): LocalDraft {
     bodyHtml: row.bodyHtml as string,
     bodyText: (row.bodyText as string | null) ?? undefined,
     fromAddress: (row.fromAddress as string | null) ?? undefined,
+    attachments: row.attachments ? JSON.parse(row.attachments as string) : undefined,
     isReply: Boolean(row.isReply),
     isForward: Boolean(row.isForward),
     createdAt: row.createdAt as number,

@@ -45,6 +45,16 @@ async function writeReply(page: Page, text: string): Promise<void> {
   await page.keyboard.type(text);
 }
 
+/** Answers the window that asks which files to attach. */
+async function chooseFiles({ attachments }: ReturnType<typeof attachPlan>): Promise<void> {
+  await app.evaluate(
+    ({ dialog }, filePaths) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths });
+    },
+    attachments.map((file) => file.path),
+  );
+}
+
 /** A file that is gone by the time the email goes out. */
 function attachPlan() {
   const file = path.join(install.folder, "plan.txt");
@@ -116,6 +126,89 @@ test("what was being written is there again after quitting", async () => {
   await expect(page.getByLabel("Subject")).toHaveValue("Dinner on");
 });
 
+test("a reply that is taken back stays, with its file", async () => {
+  let page = await app.firstWindow();
+  const reply = page.getByTestId("inline-compose");
+  await chooseFiles(attachPlan());
+  await writeReply(page, "Here is the plan.");
+  await page.getByRole("button", { name: "Attach" }).click();
+  await expect(reply).toContainText("plan.txt");
+  await page.getByTestId("inline-compose-send").click();
+  await page.locator(".exo-toast").getByRole("button", { name: "Undo" }).click();
+  await expect(reply).toContainText("Here is the plan.");
+  await expect(reply).toContainText("plan.txt");
+
+  // Somewhere else for a moment
+  await expect(reply.locator(".ProseMirror")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("c");
+  await expect(page.getByLabel("Subject")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(reply).toContainText("Here is the plan.");
+  await expect(reply).toContainText("plan.txt");
+  await closeApp(app);
+
+  page = await reopen();
+  await row(page).click();
+  await expect(page.getByTestId("inline-compose")).toContainText("plan.txt");
+  await page.getByTestId("inline-compose-send").click();
+  await expect.poll(() => google.sent.length, { timeout: 10_000 }).toBe(1);
+  expect(google.sent[0]).toContain("Here is the plan.");
+  expect(google.sent[0]).toContain(PLAN);
+});
+
+test("a reply isn't a draft any more once it is sent", async () => {
+  let page = await app.firstWindow();
+  await writeReply(page, "Tomorrow at nine works.");
+  await closeApp(app);
+
+  page = await reopen();
+  await row(page).click();
+  await expect(page.getByTestId("inline-compose")).toContainText("Tomorrow at nine works.");
+  await page.getByTestId("inline-compose-send").click();
+  await expect.poll(() => google.sent.length, { timeout: 10_000 }).toBe(1);
+  await closeApp(app);
+
+  page = await reopen();
+  await row(page).click();
+  await expect(page.locator(".inbox-page h1")).toBeVisible();
+  await expect(page.getByTestId("inline-compose")).toHaveCount(0);
+});
+
+test("a forward goes out with the files of the email, or waits for them", async () => {
+  google.receive({
+    id: "plan1",
+    from: "Theo Park <theo@example.com>",
+    subject: "The flat",
+    text: "Can you print this?",
+    file: { name: "plan.txt", text: "Two rooms and a balcony" },
+  });
+  await closeApp(app);
+  let page = await reopen();
+  google.hangUp("/attachments/");
+  await page.locator(".inbox-row", { hasText: "Theo Park" }).click();
+  await page.keyboard.press("f");
+  await page.getByTestId("address-input-to").locator("input").fill("maya@example.com");
+  await page.keyboard.press("Enter");
+  await page.locator(".inbox-writing .ProseMirror").click();
+  await page.keyboard.type("For the kitchen.");
+  await expect(page.getByTestId("inline-compose")).toContainText("plan.txt");
+  await expect(page.getByRole("alert")).toContainText("Couldn’t load the files");
+  await expect(page.getByTestId("inline-compose-send")).toBeDisabled();
+
+  google.answer();
+  await expect(page.getByTestId("inline-compose-send")).toBeEnabled({ timeout: 15_000 });
+  await closeApp(app);
+
+  page = await reopen();
+  await page.locator(".inbox-row", { hasText: "Theo Park" }).click();
+  await expect(page.getByTestId("inline-compose")).toContainText("For the kitchen.");
+  await page.getByTestId("inline-compose-send").click();
+  await expect.poll(() => google.sent.length, { timeout: 10_000 }).toBe(1);
+  expect(google.sent[0]).toContain("For the kitchen.");
+  expect(google.sent[0]).toContain(PLAN);
+});
+
 test("Classic keeps what was being written too", async () => {
   const openEmail = async (): Promise<Page> => {
     await closeApp(app);
@@ -135,6 +228,16 @@ test("Classic keeps what was being written too", async () => {
 
   page = await openEmail();
   await expect(page.getByTestId("inline-compose")).toContainText("Tomorrow at nine, or");
+  await chooseFiles(attachPlan());
+  await page.getByRole("button", { name: "Attach file" }).click();
+  await expect(page.getByTestId("inline-compose")).toContainText("plan.txt");
+  await page.getByTestId("inline-compose-send").click();
+  await page.locator(".exo-toast").getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByTestId("inline-compose")).toContainText("plan.txt");
+
+  page = await openEmail();
+  await expect(page.getByTestId("inline-compose")).toContainText("Tomorrow at nine, or");
+  await expect(page.getByTestId("inline-compose")).toContainText("plan.txt");
 });
 
 test("an email that couldn't go out is sent later, once and with its file", async () => {

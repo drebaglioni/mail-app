@@ -34,8 +34,6 @@ export function RewriteMenu({
         aria-haspopup="menu"
         aria-expanded={isOpen}
         disabled={isDisabled || isRewriting}
-        // Keeps the open menu's blur from closing it before this click toggles it
-        onMouseDown={(e) => isOpen && e.preventDefault()}
         onClick={() => setIsOpen(!isOpen)}
         title="Rewrite (⌘⇧E)"
       >

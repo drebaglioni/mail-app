@@ -19,6 +19,7 @@ import { computeLocalReplyInfo } from "../services/reply-info";
 import { buildNameMap, splitAddressList } from "../utils/address-parsing";
 import { decodeHtmlEntities } from "../utils/decode-html-entities";
 import { openNextThread } from "./actions";
+import { Dock } from "./Dock";
 import { showMark } from "./EmailText";
 import { findCode } from "./facts";
 import { askIn, threadNeedsYou } from "./inbox-model";
@@ -34,6 +35,7 @@ import {
 } from "./open-thread";
 import { proposedTimesQuery, useProposedTimes } from "./proposed-times";
 import { answerWithTime, Reply, type SentReply, type WrittenReply } from "./Reply";
+import { continueText } from "./text-cursor";
 import { ThreadActions } from "./ThreadActions";
 
 const PREPARED_AHEAD = 3;
@@ -168,7 +170,8 @@ function Answer({
     if (!saved) return null;
     // Who a reply to one person goes to says nothing about a reply to everyone
     const people = found?.mode === mode ? { to: saved.to, cc: saved.cc, bcc: saved.bcc } : {};
-    return { bodyHtml: draftBodyToHtml(saved.body), bodyText: saved.body, ...people };
+    const { body, attachments } = saved;
+    return { bodyHtml: draftBodyToHtml(body), bodyText: body, attachments, ...people };
   }, [restored, saved, found?.mode, mode]);
 
   // A new draft from the AI replaces the one on screen, but never what the user
@@ -212,12 +215,12 @@ function Answer({
     void window.api.sync.now(accountId);
   };
 
-  const handleKeep = ({ bodyHtml, bodyText, to, cc, bcc }: WrittenReply) => {
+  const handleKeep = (written: WrittenReply) => {
     if (localDraftId) {
-      const { subject } = info;
-      void keepLocalDraft(localDraftId, accountId, { to, cc, bcc, subject, bodyHtml, bodyText });
+      void keepLocalDraft(localDraftId, accountId, { ...written, subject: info.subject });
       return;
     }
+    const { bodyText, to, cc, bcc, attachments } = written;
     const keeper = owner ?? emails.find((email) => !email.draft) ?? target;
     const some = (people: string[]) => (people.length > 0 ? people : undefined);
     updateEmail(keeper.id, {
@@ -230,9 +233,10 @@ function Answer({
         to: some(to),
         cc: some(cc),
         bcc: some(bcc),
+        attachments,
       },
     });
-    void window.api.drafts.save(keeper.id, bodyText, mode, to, cc, bcc);
+    void window.api.drafts.save(keeper.id, bodyText, mode, to, cc, bcc, attachments);
   };
 
   const handleDiscard = () => {
@@ -389,7 +393,7 @@ function Conversation({ emails }: { emails: DashboardEmail[] }) {
   );
 
   return (
-    <section className="inbox-page" aria-label="Open email">
+    <section className="inbox-page" aria-label="Open email" onMouseDown={continueText}>
       <h1>{titleOf(emails)}</h1>
       <div ref={readRef} className="inbox-read" data-testid="reading-scroll">
         {snoozed && (
@@ -436,7 +440,7 @@ function Conversation({ emails }: { emails: DashboardEmail[] }) {
           {actions}
         </Answer>
       ) : (
-        <footer className="inbox-dock">
+        <Dock>
           {code && <CopyCode code={code} />}
           {showsReply && (
             <button
@@ -448,7 +452,7 @@ function Conversation({ emails }: { emails: DashboardEmail[] }) {
             </button>
           )}
           {actions}
-        </footer>
+        </Dock>
       )}
       {preview && (
         <AttachmentPreviewModal

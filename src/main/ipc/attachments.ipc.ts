@@ -215,15 +215,14 @@ export function registerAttachmentsIpc(): void {
     async (
       _,
       { emailId, accountId }: { emailId: string; accountId: string },
-    ): Promise<IpcResponse<Array<{ filename: string; mimeType: string; content: string }>>> => {
-      if (useFakeData) {
-        return { success: true, data: [] };
-      }
-
+    ): Promise<IpcResponse<Array<{ id: string; content: string }>>> => {
       try {
-        const email = getEmail(emailId);
-        if (!email?.attachments?.length) {
-          return { success: true, data: [] };
+        const attachments = getEmail(emailId)?.attachments ?? [];
+        if (useFakeData) {
+          return {
+            success: true,
+            data: attachments.map(({ id }) => ({ id, content: DEMO_PREVIEW_PDF })),
+          };
         }
 
         const syncService = getEmailSyncService();
@@ -233,15 +232,11 @@ export function registerAttachmentsIpc(): void {
         }
 
         const attachmentData = await Promise.all(
-          email.attachments
+          attachments
             .filter((att: AttachmentMeta) => att.attachmentId)
             .map(async (att: AttachmentMeta) => {
               const data = await client.getAttachment(emailId, att.attachmentId!);
-              return {
-                filename: att.filename,
-                mimeType: att.mimeType,
-                content: base64urlToBase64(data),
-              };
+              return { id: att.id, content: base64urlToBase64(data) };
             }),
         );
 

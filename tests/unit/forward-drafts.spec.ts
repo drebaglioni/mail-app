@@ -247,9 +247,9 @@ test.describe("Draft save/restore: RestoredDraft type", () => {
   test("Draft restoration builds to as array, not joined string", () => {
     const code = readFileSync(path.join(srcDir, "renderer/components/EmailDetail.tsx"), "utf-8");
     // The draft restoration should use draft.to directly (already an array from DB)
-    expect(code).toContain("to: threadDraftEmail.draft.to,");
+    expect(code).toContain("const { body, to, cc, bcc, attachments } = draft;");
     // Should NOT join the array
-    expect(code).not.toMatch(/threadDraftEmail\.draft\.to\.join/);
+    expect(code).not.toMatch(/draft\.to\.join/);
   });
 
   test("Opening a draft from the list passes to as array, not joined string", () => {

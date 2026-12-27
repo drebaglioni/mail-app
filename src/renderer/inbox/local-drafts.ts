@@ -1,7 +1,10 @@
 import type { IpcResponse, LocalDraft } from "../../shared/types";
 import { useAppStore } from "../store";
 
-type DraftContent = Pick<LocalDraft, "to" | "cc" | "bcc" | "subject" | "bodyHtml" | "bodyText">;
+type DraftContent = Pick<
+  LocalDraft,
+  "to" | "cc" | "bcc" | "subject" | "bodyHtml" | "bodyText" | "attachments"
+>;
 
 /** Saves over the draft it came from, or as a new one. */
 export async function keepLocalDraft(

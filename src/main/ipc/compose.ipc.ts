@@ -12,6 +12,8 @@ import {
   deleteArchiveReadyForThreads,
   getArchiveReadyForThread,
   getEmailsByThread,
+  getThreadDrafts,
+  deleteDraft,
   updateEmailLabelIds,
   getSendAsAliases,
   getSendAsAliasFetchedAt,
@@ -19,6 +21,7 @@ import {
 } from "../db";
 import { outboxService } from "../services/outbox-service";
 import { toOutboxMessage } from "../services/outbox-message";
+import { deleteGmailDraftById } from "../services/gmail-draft-sync";
 import { finishBeforeQuitting, handleToTheEnd } from "../services/unfinished-work";
 import { prefetchService } from "../services/prefetch-service";
 import { learnFromDraftEdit } from "../services/draft-edit-learner";
@@ -245,6 +248,24 @@ async function markThreadAsReadAfterSend(
   }
 }
 
+/** Once a reply or a forward is sent, it isn't a draft any more, here or in Gmail. */
+function deleteSentDraft({
+  threadId,
+  accountId,
+  isForward = false,
+  sentAt = Date.now(),
+}: SendMessageOptions & { accountId: string }): void {
+  if (!threadId) return;
+  for (const draft of getThreadDrafts(threadId, accountId)) {
+    const isNext = draft.createdAt > sentAt;
+    if (isNext || (draft.composeMode === "forward") !== isForward) continue;
+    deleteDraft(draft.emailId);
+    if (draft.gmailDraftId) {
+      void finishBeforeQuitting(deleteGmailDraftById(accountId, draft.gmailDraftId));
+    }
+  }
+}
+
 /** Notify renderer that draft-edit learning produced results */
 function notifyDraftEditLearned(payload: {
   promoted: Array<{ id: string; content: string; scope: string; scopeValue: string | null }>;
@@ -307,6 +328,7 @@ export function registerComposeIpc(): void {
           throw error;
         });
         if (!sent) {
+          deleteSentDraft(options);
           const { id, threadId = "" } = item;
           return { success: true, data: { id, threadId, queued: true } };
         }
@@ -345,6 +367,8 @@ export function registerComposeIpc(): void {
               log.error({ err: err }, "[Compose] Draft edit learning failed");
             });
         }
+        // Learning has read the AI's draft by now, to compare it with what was sent
+        deleteSentDraft(options);
 
         return { success: true, data: { ...sent, queued: false } };
       } catch (error) {

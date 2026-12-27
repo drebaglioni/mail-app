@@ -235,8 +235,9 @@ test.describe("Undo Send - InlineReply draft restoration", () => {
     const code = readFileSync(path.join(srcDir, "renderer/components/EmailDetail.tsx"), "utf-8");
 
     // This is critical: the restored draft must be captured before closeCompose
-    expect(code).toContain("composeState.restoredDraft ?? null");
-    expect(code).toContain("setRestoredDraft(restored)");
+    const captured = code.indexOf("composeState.restoredDraft ?? (threadDraft");
+    expect(captured).toBeGreaterThan(-1);
+    expect(code.indexOf("closeCompose();", captured)).toBeGreaterThan(captured);
   });
 });
 

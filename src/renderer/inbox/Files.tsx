@@ -1,10 +1,5 @@
-import type { AttachmentMeta } from "../../shared/types";
-import {
-  formatFileSize,
-  isPreviewable,
-  useAttachmentActions,
-  type ComposeAttachmentItem,
-} from "../components/AttachmentList";
+import type { AttachmentMeta, ComposeAttachmentItem } from "../../shared/types";
+import { formatFileSize, isPreviewable, useAttachmentActions } from "../components/AttachmentList";
 
 /** The files that came with an email. Clicking one opens it if the app can, or saves it. */
 export function ReceivedFiles({

@@ -7,6 +7,7 @@ import {
 import { getSenderIdentity } from "../services/email-capsule";
 import { selectSplitFilteredThreads, useAppStore } from "../store";
 import { decodeHtmlEntities } from "../utils/decode-html-entities";
+import { Dock } from "./Dock";
 import { SnoozeButton } from "./SnoozeList";
 
 /** The checked emails, and what can be done with all of them at once. */
@@ -33,7 +34,7 @@ export function Selected() {
             </button>
           ))}
       </div>
-      <footer className="inbox-dock" role="toolbar" aria-label="Selected emails">
+      <Dock role="toolbar" aria-label="Selected emails">
         <button className="inbox-primary" onClick={batchArchive} title="Archive (E)">
           Archive
         </button>
@@ -57,7 +58,7 @@ export function Selected() {
         <button onClick={clearSelectedThreads} title="Cancel (Esc)">
           Cancel
         </button>
-      </footer>
+      </Dock>
     </section>
   );
 }

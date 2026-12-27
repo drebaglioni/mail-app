@@ -524,17 +524,22 @@ article[data-designed="true"] {
   line-height: 23px;
   overflow-wrap: anywhere;
 }
-.inbox-writing :is(p, ul, ol) {
+.inbox-draft:empty::before {
+  color: var(--soft);
+  content: attr(data-placeholder);
+}
+.inbox-writing :is(.inbox-draft, .tiptap) :is(p, ul, ol) {
   margin: 0;
 }
-.inbox-writing :is(p, ul, ol) + * {
+.inbox-writing :is(.inbox-draft, .tiptap) :is(p, ul, ol) + *,
+.inbox-writing > :is(.inbox-files, [role="status"]) {
   margin-top: 12px;
 }
-.inbox-writing ul {
+.inbox-writing :is(.inbox-draft, .tiptap) ul {
   padding-left: 14px;
   list-style: disc;
 }
-.inbox-writing ol {
+.inbox-writing :is(.inbox-draft, .tiptap) ol {
   padding-left: 17px;
   list-style: decimal;
 }

@@ -673,6 +673,8 @@ export const NUMBERED_MIGRATIONS: Migration[] = [
     name: "keep_what_an_unsent_email_needs",
     up: (db) => {
       const added = [
+        { table: "drafts", column: "attachments", type: "TEXT" },
+        { table: "local_drafts", column: "attachments", type: "TEXT" },
         { table: "scheduled_messages", column: "attachments", type: "TEXT" },
         { table: "outbox", column: "first_tried_at", type: "INTEGER" },
       ];
