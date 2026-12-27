@@ -14,7 +14,7 @@ import {
   type OutboxItem,
   type OutboxStats,
 } from "../db";
-import type { GmailClient } from "./gmail-client";
+import { isAuthError, type GmailClient } from "./gmail-client";
 import type { Email } from "../../shared/types";
 import { splitAddressList } from "../../shared/utils/address-parsing";
 import { extractEmail } from "../utils/address-formatting";
@@ -48,6 +48,8 @@ type OutboxEvent = "sent" | "failed" | "statsChanged";
 
 const MAX_TRIES = 3;
 const TRY_AGAIN_MS = 1000;
+/** How far the clock of this computer can be from Gmail's. */
+const CLOCK_DIFFERENCE_MS = 10 * 60 * 1000;
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : "Send failed");
 
@@ -183,8 +185,8 @@ class OutboxService extends EventEmitter {
       if (!client || item?.status !== "pending") continue;
 
       try {
-        const sent = (await this.findInSent(item, client)) ?? (await this.deliver(item, client));
-        if (!sent) return;
+        const sent = await this.deliver(item, client);
+        if (!sent) continue;
         deleteOutboxItem(id);
         log.info(`[Outbox] Sent message ${id}, Gmail ID: ${sent.id}`);
         this.emit("sent", { id, gmailId: sent.id, threadId: sent.threadId });
@@ -195,16 +197,20 @@ class OutboxService extends EventEmitter {
     }
   }
 
-  /** Returns null if the network gave way. Rejects if Gmail refuses the email. */
+  /** Returns null if it has to wait. Rejects if Gmail refuses the email. */
   private async deliver(item: OutboxItem, client: GmailClient): Promise<Sent | null> {
     updateOutboxStatus(item.id, "sending");
     try {
-      return await client.sendMessage(item);
+      const { firstTriedAt } = item;
+      const found = firstTriedAt && (await this.findInSent(item, firstTriedAt, client));
+      return found || (await client.sendMessage(item));
     } catch (error) {
-      if (!isNetworkError(error)) throw error;
-      log.info(`[Outbox] Network error sending ${item.id}, going offline`);
+      const isNetworkGone = isNetworkError(error);
+      // Signing in again sends what was waiting for that
+      if (!isNetworkGone && !isAuthError(error)) throw error;
+      log.info(`[Outbox] Message ${item.id} has to wait: ${errorText(error)}`);
       updateOutboxStatus(item.id, "pending", errorText(error));
-      networkMonitor.setOffline();
+      if (isNetworkGone) networkMonitor.setOffline();
       this.emit("statsChanged", this.getStats());
       return null;
     }
@@ -214,16 +220,22 @@ class OutboxService extends EventEmitter {
    * If the connection broke off or the app was closed while an email was on its
    * way, Gmail may have it all the same. Sending it again would send it twice.
    */
-  private async findInSent(item: OutboxItem, client: GmailClient): Promise<Sent | null> {
-    if (!item.triedAt) return null;
+  private async findInSent(
+    item: OutboxItem,
+    firstTriedAt: number,
+    client: GmailClient,
+  ): Promise<Sent | null> {
+    const since = Math.floor((firstTriedAt - CLOCK_DIFFERENCE_MS) / 1000);
+    const to = firstAddress(item.to);
+    const search = ["in:sent", `after:${since}`, to && `to:${to}`].filter(Boolean).join(" ");
     try {
-      const since = Math.floor(item.triedAt / 1000) - 60;
-      const { results } = await client.searchEmails(`in:sent after:${since}`, 50);
+      const { results } = await client.searchEmails(search, 50);
       for (const { id } of results) {
         const sent = await client.readEmail(id);
         if (sent && isSameEmail(sent, item)) return { id, threadId: sent.threadId };
       }
     } catch (error) {
+      if (isNetworkError(error)) throw error;
       // Better to risk sending it twice than not at all
       log.warn({ err: error }, `[Outbox] Couldn't check whether ${item.id} was sent`);
     }

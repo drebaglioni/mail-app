@@ -3239,8 +3239,8 @@ export type OutboxItem = {
   status: OutboxStatus;
   errorMessage?: string;
   retryCount: number;
-  /** When it was last handed to Gmail, which may have got it even if no answer came back. */
-  triedAt?: number;
+  /** When it was first handed to Gmail, which may have got it even if no answer came back. */
+  firstTriedAt?: number;
   createdAt: number;
   updatedAt: number;
   sentAt?: number;
@@ -3256,7 +3256,7 @@ export type OutboxStats = {
 export function insertOutboxMessage(
   item: Omit<
     OutboxItem,
-    "status" | "retryCount" | "triedAt" | "updatedAt" | "sentAt" | "errorMessage"
+    "status" | "retryCount" | "firstTriedAt" | "updatedAt" | "sentAt" | "errorMessage"
   >,
 ): void {
   const db = getDatabase();
@@ -3345,8 +3345,9 @@ export function getOutboxItem(id: string): OutboxItem | null {
            subject, body_html as bodyHtml, body_text as bodyText,
            in_reply_to as inReplyTo, references_header as referencesHeader, attachments,
            from_address as fromAddress,
-           status, error_message as errorMessage, retry_count as retryCount, tried_at as triedAt,
-           created_at as createdAt, updated_at as updatedAt, sent_at as sentAt
+           status, error_message as errorMessage, retry_count as retryCount,
+           first_tried_at as firstTriedAt, created_at as createdAt, updated_at as updatedAt,
+           sent_at as sentAt
     FROM outbox
     WHERE id = ?
   `);
@@ -3373,7 +3374,7 @@ export function updateOutboxStatus(
   } else if (status === "sending") {
     db.prepare(
       `
-      UPDATE outbox SET status = ?, tried_at = ?, updated_at = ?
+      UPDATE outbox SET status = ?, first_tried_at = COALESCE(first_tried_at, ?), updated_at = ?
       WHERE id = ?
     `,
     ).run(status, now, now, id);
@@ -4159,7 +4160,7 @@ function rowToOutboxItem(row: Record<string, unknown>): OutboxItem {
     status: row.status as OutboxStatus,
     errorMessage: (row.errorMessage as string | null) ?? undefined,
     retryCount: row.retryCount as number,
-    triedAt: (row.triedAt as number | null) ?? undefined,
+    firstTriedAt: (row.firstTriedAt as number | null) ?? undefined,
     createdAt: row.createdAt as number,
     updatedAt: row.updatedAt as number,
     sentAt: (row.sentAt as number | null) ?? undefined,

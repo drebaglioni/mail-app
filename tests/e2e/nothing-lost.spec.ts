@@ -160,12 +160,64 @@ test("an email that Google got isn't sent again when the connection broke off", 
   google.hangUpWhileConfirming();
   await page.evaluate((email) => window.api.compose.send(email), TO_MAYA);
   await expect(page.getByText("Offline, 1 waiting")).toBeVisible();
+
+  // An hour later the connection is back, but breaks off while the app checks
+  await app.evaluate(() => {
+    const now = Date.now;
+    Date.now = () => now() + 3_600_000;
+  });
+  google.hangUp("in%3Asent");
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(() => google.asked.some((url) => url.includes("in%3Asent"))).toBe(true);
   await closeApp(app);
+  expect(google.sent).toHaveLength(1);
 
   page = await reopen();
   await expect.poll(() => google.asked.some((url) => url.includes("in%3Asent"))).toBe(true);
   await expect(page.getByText(/waiting|Sending/)).toHaveCount(0);
   expect(google.sent).toHaveLength(1);
+});
+
+test("an email waits while its account is signed out", async () => {
+  const page = await app.firstWindow();
+  google.endSignIn();
+  await page.evaluate((email) => window.api.compose.send(email), TO_MAYA);
+  await page.evaluate(() => window.api.sync.now("default"));
+  await expect(page.getByText("is signed out")).toBeVisible();
+  await expect(page.getByText("1 waiting")).toBeVisible();
+
+  // The test signs in instead of the browser
+  google.answer();
+  await app.evaluate(({ shell }) => {
+    shell.openExternal = async () => {};
+  });
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const signIn = () =>
+    fetch("http://localhost:3847/oauth2callback?code=1").then(
+      ({ ok }) => ok,
+      () => false,
+    );
+  await expect.poll(signIn).toBe(true);
+  await expect.poll(() => google.sent.length).toBe(1);
+  await expect(page.getByText(/waiting|Sending|signed out/)).toHaveCount(0);
+});
+
+test("an email goes out when the network is back later than the computer", async () => {
+  const page = await app.firstWindow();
+  await app.evaluate(({ net, powerMonitor }) => {
+    // Its half minutes are half seconds here
+    const { setInterval } = globalThis;
+    globalThis.setInterval = ((run: () => void, ms: number) =>
+      setInterval(run, ms / 60)) as typeof globalThis.setInterval;
+    let looks = 0;
+    net.isOnline = () => ++looks > 2;
+    powerMonitor.emit("resume");
+  });
+  await expect(page.getByText("Offline")).toBeVisible();
+  await page.evaluate((email) => window.api.compose.send(email), TO_MAYA);
+  // The window can't tell that it is back, as if it was closed
+  await expect.poll(() => google.sent.length).toBe(1);
+  await expect(page.getByText(/Offline|waiting|Sending/)).toHaveCount(0);
 });
 
 test("an email for later goes out at the next start if the app was closed", async () => {

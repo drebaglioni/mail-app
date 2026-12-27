@@ -674,7 +674,7 @@ export const NUMBERED_MIGRATIONS: Migration[] = [
     up: (db) => {
       const added = [
         { table: "scheduled_messages", column: "attachments", type: "TEXT" },
-        { table: "outbox", column: "tried_at", type: "INTEGER" },
+        { table: "outbox", column: "first_tried_at", type: "INTEGER" },
       ];
       for (const { table, column, type } of added) {
         const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;

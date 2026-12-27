@@ -11,6 +11,7 @@ const RECHECK_MS = 30_000;
 class NetworkMonitor extends EventEmitter {
   private _isOnline: boolean = true;
   private initialized: boolean = false;
+  private recheck?: ReturnType<typeof setInterval>;
 
   /**
    * Initialize the network monitor.
@@ -18,27 +19,12 @@ class NetworkMonitor extends EventEmitter {
    */
   init(): void {
     if (this.initialized) return;
-
-    // Get initial state from Electron's net module
-    this._isOnline = net.isOnline();
-    log.info(`[NetworkMonitor] Initial state: ${this._isOnline ? "online" : "offline"}`);
+    this.checkStatus();
 
     // Listen for system wake from sleep - check connectivity
     powerMonitor.on("resume", () => {
       // Small delay to let network reconnect after wake
-      setTimeout(() => {
-        const wasOnline = this._isOnline;
-        this._isOnline = net.isOnline();
-        log.info(
-          `[NetworkMonitor] Wake from sleep, network: ${this._isOnline ? "online" : "offline"}`,
-        );
-
-        if (!wasOnline && this._isOnline) {
-          this.emit("online");
-        } else if (wasOnline && !this._isOnline) {
-          this.emit("offline");
-        }
-      }, 1000);
+      setTimeout(() => this.checkStatus(), 1000);
     });
 
     this.initialized = true;
@@ -56,50 +42,35 @@ class NetworkMonitor extends EventEmitter {
    * The renderer can detect network changes more reliably in some cases
    */
   updateFromRenderer(online: boolean): void {
-    if (this._isOnline !== online) {
-      const wasOnline = this._isOnline;
-      this._isOnline = online;
-      log.info(`[NetworkMonitor] Status changed from renderer: ${online ? "online" : "offline"}`);
-
-      if (!wasOnline && online) {
-        this.emit("online");
-      } else if (wasOnline && !online) {
-        this.emit("offline");
-      }
-    }
+    this.update(online);
   }
 
   /**
    * Force set offline (called when we detect a network error during send)
    */
   setOffline(): void {
-    if (this._isOnline) {
-      this._isOnline = false;
-      log.info("[NetworkMonitor] Forced offline due to network error");
-      this.emit("offline");
-      // It may have been one lost connection. If the computer never went
-      // offline, nothing else would tell that it is back.
-      setTimeout(() => this.checkStatus(), RECHECK_MS);
-    }
+    this.update(false);
   }
 
   /**
    * Check and update online status (can be called to verify state)
    */
   checkStatus(): boolean {
-    const current = net.isOnline();
-    if (current !== this._isOnline) {
-      const wasOnline = this._isOnline;
-      this._isOnline = current;
-      log.info(`[NetworkMonitor] Status check: ${current ? "online" : "offline"}`);
-
-      if (!wasOnline && current) {
-        this.emit("online");
-      } else if (wasOnline && !current) {
-        this.emit("offline");
-      }
-    }
+    this.update(net.isOnline());
     return this._isOnline;
+  }
+
+  private update(online: boolean): void {
+    if (online === this._isOnline) return;
+    this._isOnline = online;
+    log.info(`[NetworkMonitor] ${online ? "Online" : "Offline"}`);
+
+    // Nothing else may tell that it is back: no window can be open, or it was one
+    // lost connection and the computer never went offline.
+    if (online) clearInterval(this.recheck);
+    else this.recheck = setInterval(() => this.checkStatus(), RECHECK_MS);
+
+    this.emit(online ? "online" : "offline");
   }
 
   // Type-safe event methods

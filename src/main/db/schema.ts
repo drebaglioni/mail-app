@@ -236,7 +236,7 @@ CREATE TABLE IF NOT EXISTS outbox (
   status TEXT DEFAULT 'pending',
   error_message TEXT,
   retry_count INTEGER DEFAULT 0,
-  tried_at INTEGER,
+  first_tried_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   sent_at INTEGER,

@@ -94,6 +94,7 @@ export function StatusLines({
   onCheckMail: () => void;
 }) {
   const isOnline = useAppStore((s) => s.isOnline);
+  const hasSignedOut = useAppStore((s) => s.expiredAccountIds.size > 0);
   const { pending } = useAppStore((s) => s.outboxStats);
   const accountId = useAppStore((s) => s.currentAccountId);
   const loading = useAppStore((s) =>
@@ -116,7 +117,7 @@ export function StatusLines({
       )}
       {isOnline && pending > 0 && (
         <p className="inbox-status" role="status">
-          Sending {pending}
+          {hasSignedOut ? `${pending} waiting` : `Sending ${pending}`}
         </p>
       )}
       <NotSent />

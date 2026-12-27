@@ -33,7 +33,12 @@ require(process.env.EXO_MAIN);
 `;
 
 type Message = { id: string; from: string; subject: string; text: string };
-type Mood = "answers" | "says nothing" | "hangs up" | "hangs up while confirming it";
+type Mood =
+  | "answers"
+  | "says nothing"
+  | "hangs up"
+  | "hangs up while confirming it"
+  | "has ended the sign-in";
 
 const gmailMessage = (
   { id, from, subject, text }: Message,
@@ -72,8 +77,10 @@ export async function startGoogle(first: Message) {
   const inbox = [first];
   const asked: string[] = [];
   const sent: string[] = [];
+  const sentAt: number[] = [];
   const waiting: ServerResponse[] = [];
   let mood: Mood = "answers";
+  let hangsUpOn = "";
 
   const answerTo = (url: string): object => {
     const { pathname, searchParams } = new URL(url, "http://google");
@@ -95,8 +102,9 @@ export async function startGoogle(first: Message) {
     if (pathname.endsWith("/messages")) {
       const isInbox = searchParams.getAll("labelIds").includes("INBOX");
       if (isInbox) return { messages: inbox.map(({ id }) => ({ id, threadId: id })) };
-      const isSent = searchParams.get("q")?.startsWith("in:sent after:");
-      return { messages: isSent ? sent.map((_, i) => ({ id: `sent${i + 1}` })) : [] };
+      const since = searchParams.get("q")?.match(/^in:sent after:(\d+)/)?.[1];
+      const found = sentAt.map((at, i) => ({ id: `sent${i + 1}`, at }));
+      return { messages: since ? found.filter(({ at }) => at >= Number(since) * 1000) : [] };
     }
     const raw = sent.find((_, i) => pathname.endsWith(`/messages/sent${i + 1}`));
     if (raw) {
@@ -117,11 +125,16 @@ export async function startGoogle(first: Message) {
   const answer = async (request: IncomingMessage, response: ServerResponse) => {
     const url = request.url ?? "";
     asked.push(url);
-    if (mood === "hangs up") return void request.socket.destroy();
+    if (mood === "hangs up" && url.includes(hangsUpOn)) return void request.socket.destroy();
     if (mood === "says nothing") return void waiting.push(response);
+    if (mood === "has ended the sign-in") {
+      response.writeHead(401, { "content-type": "application/json" });
+      return void response.end('{"error":{"code":401,"message":"Invalid Credentials"}}');
+    }
     const body = await bodyOf(request);
     if (url.includes("/messages/send")) {
       sent.push(Buffer.from(JSON.parse(body).raw, "base64url").toString());
+      sentAt.push(Date.now());
       if (mood === "hangs up while confirming it") {
         return void response.write("{", () => request.socket.destroy());
       }
@@ -148,12 +161,17 @@ export async function startGoogle(first: Message) {
       asked.length = 0;
       mood = "says nothing";
     },
-    hangUp: () => {
+    /** On everything, or only on what has this in its address. */
+    hangUp: (on = "") => {
       mood = "hangs up";
+      hangsUpOn = on;
       for (const response of waiting.splice(0)) response.socket?.destroy();
     },
     hangUpWhileConfirming: () => {
       mood = "hangs up while confirming it";
+    },
+    endSignIn: () => {
+      mood = "has ended the sign-in";
     },
     stop: () => {
       server.closeAllConnections();

@@ -338,6 +338,7 @@ export function registerSyncIpc(): void {
         // Re-register with sync service and restart sync
         await emailSyncService.registerAccount(client);
         emailSyncService.startSync(accountId);
+        outboxService.processQueue().catch((err) => log.error({ err }, "Unhandled error"));
 
         log.info(`[Auth] Re-authenticated account ${accountId}, sync restarted`);
         return { success: true, data: undefined };
