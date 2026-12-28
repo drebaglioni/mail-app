@@ -143,47 +143,8 @@ const ask = async (name, input = {}) => {
 const EMAIL = { ids: ["demo-casual-inbox"] };
 const OTHER = { ids: ["demo-005"] };
 
-if (MAC) {
-  say(sh("sw_vers"), sh("uname -m"), sh("system_profiler SPDisplaysDataType | grep -i resolution"));
-  // Front to back, the windows on screen
-  fs.writeFileSync(
-    "/tmp/windows.swift",
-    `import CoreGraphics
-let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-let normal = all.filter { ($0[kCGWindowLayer as String] as? Int) == 0 }
-print(normal.map { ($0[kCGWindowOwnerName as String] as? String) ?? "?" }.joined(separator: " > "))
-`,
-  );
-  say("window list:", sh("swiftc -o /tmp/windows /tmp/windows.swift", 240_000) || "ok");
-  sh(`rm -rf ${APP}; ditto "${process.cwd()}/release/mac-arm64/Exo.app" ${APP}; xattr -cr ${APP}`);
-  say(sh("npm i -g @openai/codex @anthropic-ai/claude-code | tail -2", 400_000));
-  // As on a Mac where both were installed in the terminal
-  fs.appendFileSync(`${HOME}/.zprofile`, `\nexport PATH="${sh("dirname $(which codex)")}:$PATH"\n`);
-}
-say("codex", sh("codex --version"), "claude", sh("claude --version"));
-// As the Claude app leaves it
-fs.mkdirSync(`${SUPPORT}/Claude`, { recursive: true });
-fs.writeFileSync(
-  claudeApp,
-  JSON.stringify({ theme: "dark", mcpServers: { other: { command: "x" } } }),
-);
-fs.writeFileSync(note, "");
-
-await part("open it like from the Finder", async () => {
-  openExo();
-  say(
-    "the inbox is there:",
-    await until(`document.querySelectorAll(".inbox-row").length > 5`, 40_000),
-  );
-  await wait(2500);
-  say("in front:", front(), "| windows:", windows(), "|", JSON.stringify(await inWindow(state)));
-  setup = (await inWindow("window.api.agentAccess.getConnections()")).setup;
-  say("setup:", JSON.stringify(setup), "length", setup.args[1].length);
-  await connect();
-  await ask("list_mail");
-});
-
-await part("turn it on and connect both, in Settings", async () => {
+const inboxIsThere = () => until(`document.querySelectorAll(".inbox-row").length > 5`, 40_000);
+const letAgentsIn = async () => {
   if (MAC) events(`keystroke "," using command down`);
   else
     await inWindow(
@@ -199,23 +160,87 @@ await part("turn it on and connect both, in Settings", async () => {
   await until(`Boolean(${setting("Access")})`, 5000);
   await inWindow(press("On", setting("Access")));
   await wait(500);
-  for (const name of ["ChatGPT", "Claude"]) {
-    const start = Date.now();
-    await until(press("Connect", setting(name)), 10_000);
-    const isDone = await until(
-      `Boolean(${setting(name)}?.innerText.includes("Disconnect"))`,
-      30_000,
-    );
-    say(
-      `${name} connected:`,
-      isDone,
-      `${Date.now() - start} ms`,
-      JSON.stringify(await inWindow(`${setting(name)}.innerText`)),
-    );
-  }
+};
+/** Presses Connect, and tells what the page says then. */
+const connectTo = async (name) => {
+  const start = Date.now();
+  await until(press("Connect", setting(name)), 10_000);
+  const isDone = await until(`Boolean(${setting(name)}?.innerText.includes("Disconnect"))`, 8000);
+  const text = JSON.stringify(await inWindow(`${setting(name)}.innerText`));
+  say(`${name} connected:`, isDone, `${Date.now() - start} ms`, text);
+};
+// As the Claude app leaves it
+const claudeAppIsThere = () => {
+  fs.mkdirSync(`${SUPPORT}/Claude`, { recursive: true });
+  const settings = { theme: "dark", mcpServers: { other: { command: "x" } } };
+  fs.writeFileSync(claudeApp, JSON.stringify(settings));
+};
+const claudeAppSettings = () => fs.readFileSync(claudeApp, "utf8").replace(/\s+/g, " ");
+const quitExo = async () => {
+  if (MAC) sh(`osascript -e 'tell application "${APP}" to quit'`, 20_000);
+  else started.kill("SIGTERM");
+  for (let n = 0; n < 60 && running() > 0; n++) await wait(250);
+};
+
+if (MAC) {
+  say(sh("sw_vers"), sh("uname -m"), sh("system_profiler SPDisplaysDataType | grep -i resolution"));
+  // Front to back, the windows on screen
+  fs.writeFileSync(
+    "/tmp/windows.swift",
+    `import CoreGraphics
+let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+let normal = all.filter { ($0[kCGWindowLayer as String] as? Int) == 0 }
+print(normal.map { ($0[kCGWindowOwnerName as String] as? String) ?? "?" }.joined(separator: " > "))
+`,
+  );
+  say("window list:", sh("swiftc -o /tmp/windows /tmp/windows.swift", 240_000) || "ok");
+  sh(`rm -rf ${APP}; ditto "${process.cwd()}/release/mac-arm64/Exo.app" ${APP}; xattr -cr ${APP}`);
+  await part("with the Claude app, but nothing for the terminal", async () => {
+    say("already here:", sh("which codex claude") || "neither");
+    openExo();
+    say("the inbox is there:", await inboxIsThere());
+    await wait(1500);
+    await letAgentsIn();
+    await connectTo("ChatGPT");
+    await connectTo("Claude");
+    say("no Claude app either, so nothing was made:", !fs.existsSync(`${SUPPORT}/Claude`));
+    claudeAppIsThere();
+    await connectTo("Claude");
+    screen("only-the-claude-app");
+    say("the Claude app's settings:", claudeAppSettings());
+    await inWindow(press("Disconnect", setting("Claude")));
+    await wait(1500);
+    say("and after Disconnect:", claudeAppSettings());
+    await inWindow(press("Off", setting("Access")));
+    await wait(500);
+    await quitExo();
+  });
+  say(sh("npm i -g @openai/codex @anthropic-ai/claude-code | tail -2", 400_000));
+  // As on a Mac where both were installed in the terminal
+  fs.appendFileSync(`${HOME}/.zprofile`, `\nexport PATH="${sh("dirname $(which codex)")}:$PATH"\n`);
+}
+say("codex", sh("codex --version"), "claude", sh("claude --version"));
+claudeAppIsThere();
+fs.writeFileSync(note, "");
+
+await part("open it like from the Finder", async () => {
+  openExo();
+  say("the inbox is there:", await inboxIsThere());
+  await wait(2500);
+  say("in front:", front(), "| windows:", windows(), "|", JSON.stringify(await inWindow(state)));
+  setup = (await inWindow("window.api.agentAccess.getConnections()")).setup;
+  say("setup:", JSON.stringify(setup), "length", setup.args[1].length);
+  await connect();
+  await ask("list_mail");
+});
+
+await part("turn it on and connect both, in Settings", async () => {
+  await letAgentsIn();
+  await connectTo("ChatGPT");
+  await connectTo("Claude");
   screen("settings");
   say("codex:", sh("codex mcp get exo --json").replace(/\s+/g, " ").slice(0, 500));
-  say("the Claude app's settings:", fs.readFileSync(claudeApp, "utf8").replace(/\s+/g, " "));
+  say("the Claude app's settings:", claudeAppSettings());
   trustFolder();
   say(
     "claude mcp list:",
@@ -505,7 +530,7 @@ await part("disconnect and quit", async () => {
   await inWindow(`window.api.agentAccess.disconnect("chatgpt")`);
   await inWindow(`window.api.agentAccess.disconnect("claude")`);
   say("codex afterwards:", sh("codex mcp get exo --json").replace(/\s+/g, " ").slice(0, 160));
-  say("the Claude app's settings:", fs.readFileSync(claudeApp, "utf8").replace(/\s+/g, " "));
+  say("the Claude app's settings:", claudeAppSettings());
   const start = Date.now();
   if (MAC) sh(`osascript -e 'tell application "${APP}" to quit'`, 20_000);
   else started.kill("SIGTERM");
