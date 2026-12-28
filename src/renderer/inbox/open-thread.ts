@@ -105,6 +105,13 @@ export function nameInList(from: string): string {
   return getSenderIdentity({ from }).name.split("@")[0];
 }
 
+/** Who a conversation is with. */
+export function nameOther(emails: DashboardEmail[]): string {
+  const email = replyTarget(emails);
+  if (!email) return "";
+  return nameInList(isMine(email) ? email.to : email.from);
+}
+
 /** Who an email goes to, short enough for the column beside it. */
 export function namePeople(addresses: string[], names?: Map<string, string>): string {
   const people = addresses.map((address) =>

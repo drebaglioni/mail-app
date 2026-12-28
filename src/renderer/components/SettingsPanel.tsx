@@ -27,6 +27,7 @@ import {
   type BlockedSender,
 } from "../../shared/types";
 import { useAppStore, type Account, type SettingsTab } from "../store";
+import { NoticeToast } from "../inbox/NoticeToast";
 import { OnOff, Setting, useSettings } from "../inbox/Setting";
 import {
   AccountSettings,
@@ -985,6 +986,9 @@ export function SettingsPanel({ onClose, onSignIn, initialTab }: SettingsPanelPr
                   ))}
                 </section>
               ))}
+            </div>
+            <div className="inbox-messages">
+              <NoticeToast />
             </div>
             <footer className="inbox-foot">
               <button onClick={onClose} aria-label="Close settings" title="Close (Esc)">

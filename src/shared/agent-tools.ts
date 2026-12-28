@@ -93,7 +93,7 @@ export const AGENT_TOOLS = {
   show_in_exo: {
     isReadOnly: false,
     description:
-      "Brings Exo to the front with one conversation or new email open, or with several conversations selected so that the user can archive or delete them all with one click. Use it for whatever only the user can do.",
+      "Brings Exo to the front with one conversation or new email open, or with several conversations selected so that the user can archive or delete them all with one click. Use it for whatever only the user can do. If they are in Exo already, it asks them first.",
     input: z.object({
       ids: z
         .array(emailId)

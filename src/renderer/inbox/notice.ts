@@ -4,7 +4,8 @@ const NOTICE_MS = 6000;
 
 export type Notice = {
   text: string;
-  undo: () => void;
+  /** Left out if there is nothing to take back. */
+  undo?: () => void;
   /** Runs once the user can no longer undo. */
   commit?: () => void;
   extra?: { label: string; run: () => void };
@@ -44,7 +45,7 @@ export const useNotice = create<NoticeState>((set, get) => {
         startTimer();
       }
     },
-    undoNotice: () => takeAway()?.undo(),
+    undoNotice: () => takeAway()?.undo?.(),
     settleNotice: () => takeAway()?.commit?.(),
   };
 });

@@ -20,21 +20,39 @@ async function undoAll(): Promise<void> {
   for (const change of [...changes].reverse()) await change.undo();
 }
 
+function tell(text: string, undo?: () => void, show?: () => void): void {
+  const run = () => {
+    show?.();
+    // What they see now may be what they want to take back
+    if (undo) tell(text, undo);
+  };
+  useNotice.getState().showNotice({
+    text,
+    undo,
+    extra: show && { label: "Show", run },
+    waitsForUser: true,
+  });
+}
+
 /**
  * Tells the user what an agent did, with a way to take it back. Whatever else
  * agents do while that is on screen joins it, so nothing goes by unseen.
  */
 export function announce(change: AgentChange): void {
-  const { notice, showNotice } = useNotice.getState();
+  const { notice } = useNotice.getState();
   changes = notice?.undo === undoAll ? [...changes, change] : [change];
 
   const who = changes.every(({ agent }) => agent === change.agent) ? change.agent : "Your agents";
   const count = new Set(changes.flatMap(({ ids }) => ids)).size;
   const isAlike = changes.every(({ kind }) => kind === change.kind);
-  showNotice({
-    text: `${who} ${isAlike ? change.describe(count) : `made ${changes.length} changes`}`,
-    undo: undoAll,
-    extra: change.show && count === 1 ? { label: "Show", run: change.show } : undefined,
-    waitsForUser: true,
-  });
+  const what = isAlike ? change.describe(count) : `made ${changes.length} changes`;
+  tell(`${who} ${what}`, undoAll, count === 1 ? change.show : undefined);
+}
+
+/** Leaves it to the user when to look at what an agent wants to show them. */
+export function offerToShow(agent: string, what: string, show: () => void): void {
+  const { notice } = useNotice.getState();
+  // What it has just changed is mostly also what it wants to show
+  if (notice?.undo === undoAll) tell(notice.text, undoAll, show);
+  else tell(`${agent} wants to show you ${what}`, undefined, show);
 }

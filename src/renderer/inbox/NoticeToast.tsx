@@ -7,7 +7,7 @@ export function NoticeToast() {
   const { notice, undoNotice, settleNotice } = useNotice();
 
   useEffect(() => {
-    if (!notice) return;
+    if (!notice?.undo) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "z" || !(e.metaKey || e.ctrlKey) || e.shiftKey || isInputFocused()) return;
       // Undo the most recent thing, which may be a send or an archive instead
@@ -41,7 +41,7 @@ export function NoticeToast() {
           {extra.label}
         </button>
       )}
-      <button onClick={undoNotice}>Undo</button>
+      {notice.undo && <button onClick={undoNotice}>Undo</button>}
     </div>
   );
 }

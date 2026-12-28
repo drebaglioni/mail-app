@@ -1651,7 +1651,8 @@ export default function App() {
     <>
       <UndoSendToast />
       <UndoActionToast />
-      <NoticeToast />
+      {/* The new look's settings cover this and show it themselves */}
+      {(inboxDesign === "classic" || !showSettings) && <NoticeToast />}
       <DraftEditLearnedToast />
       <AnalysisOverrideLearnedToast />
       <GlobalErrorToast />

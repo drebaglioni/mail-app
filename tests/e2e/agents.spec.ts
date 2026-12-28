@@ -126,7 +126,15 @@ test.describe("Agents outside Exo", () => {
       ).toBeVisible();
     }
     expect(saved()).toEqual(CLAUDE_SETTINGS);
-    await page.keyboard.press("Escape");
+  });
+
+  test("ask before they change the page of someone who is in Exo", async () => {
+    await ask("show_in_exo", { ids: ["demo-casual-inbox"] });
+    await expect(notice()).toContainText("Claude wants to show you Dalton Caldwell’s email");
+    await expect(setting("Access")).toBeVisible();
+    await notice().getByRole("button", { name: "Show" }).click();
+    await expect(setting("Access")).toHaveCount(0);
+    await expect(row("Dalton")).toHaveAttribute("aria-current", "true");
   });
 
   test("have no way to send, archive or delete", async () => {
@@ -196,7 +204,9 @@ test.describe("Agents outside Exo", () => {
     await ask("write_email", { ...email, id, text: "Are you free on Tuesday?" });
 
     await ask("show_in_exo", { ids: [id] });
+    await notice().getByRole("button", { name: "Show" }).click();
     await expect(text()).toContainText("Are you free on Tuesday?");
+    await expect(notice()).toContainText("Undo");
     await text().click();
     await page.keyboard.press("End");
     await page.keyboard.type(" Or Friday?");
@@ -208,6 +218,10 @@ test.describe("Agents outside Exo", () => {
   });
 
   test("leave archiving and deleting to the user, one click away", async () => {
+    // As if the user were in another app
+    await page.evaluate(() => {
+      document.hasFocus = () => false;
+    });
     await ask("show_in_exo", { ids: ["demo-007", "demo-html-email"] });
     const selected = page.getByRole("region", { name: "Selected emails" });
     await expect(selected).toContainText("2 selected");

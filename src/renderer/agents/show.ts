@@ -2,9 +2,11 @@ import type { AgentAnswer, AgentInput } from "../../shared/agent-tools";
 import type { DashboardEmail } from "../../shared/types";
 import { isInputFocused } from "../hooks/useKeyboardShortcuts";
 import { isWritingNewEmail, leaveSearch, leaveWriting, openFound } from "../inbox/actions";
+import { nameOther, namePeople } from "../inbox/open-thread";
 import { closePage } from "../inbox/page";
 import { selectEveryThread, useAppStore, type EmailThread } from "../store";
 import { openLocalDraft } from "../utils/open-local-draft";
+import { offerToShow } from "./announce";
 import { conversationOf } from "./read";
 import { Refusal } from "./refusal";
 
@@ -57,26 +59,44 @@ export function openNewEmail(id: string): boolean {
   return true;
 }
 
-export async function showInExo({ ids }: AgentInput<"show_in_exo">): Promise<AgentAnswer> {
-  const isClassic = useAppStore.getState().inboxDesign === "classic";
-  // The old look opens every drafted reply as text to write in, but it doesn't
-  // keep a new email when something else opens
-  const isBusy = document.hasFocus() && (isClassic ? isInputFocused() : isWriting());
-  if (isBusy || (isClassic && isWritingNewEmail())) {
-    throw new Refusal("The user is writing in Exo now. Ask them to look when they are done.");
+/** Fails right away, and not once the user wants to see it, if there is no such email. */
+async function prepare(ids: string[]): Promise<{ what: string; show: () => void }> {
+  const { inboxDesign, localDrafts } = useAppStore.getState();
+  const threads = ids.length > 1 ? inInbox(ids) : [];
+  if (threads.length > 1) {
+    if (inboxDesign === "classic") throw new Refusal("Exo can only show one at a time.");
+    const select = () => {
+      leaveWriting();
+      leaveSearch();
+      clearTheWay();
+      useAppStore.getState().selectAllThreads(threads.map(({ threadId }) => threadId));
+    };
+    return { what: `${threads.length} emails`, show: select };
   }
 
-  if (ids.length === 1) {
-    if (!openNewEmail(ids[0])) openConversation(await conversationOf(ids[0]));
-    return { note: "It is open in Exo." };
+  const [id] = ids;
+  const newEmail = localDrafts.find((draft) => draft.id === id);
+  if (newEmail) {
+    return { what: `an email to ${namePeople(newEmail.to)}`, show: () => void openNewEmail(id) };
   }
-  if (isClassic) throw new Refusal("Exo can only show one at a time.");
-  const threads = inInbox(ids);
-  leaveWriting();
-  leaveSearch();
-  clearTheWay();
-  useAppStore.getState().selectAllThreads(threads.map(({ threadId }) => threadId));
-  return {
-    note: `${threads.length} are selected in Exo, for the user to archive or delete at once.`,
-  };
+  const emails = await conversationOf(id);
+  return { what: `${nameOther(emails)}’s email`, show: () => openConversation(emails) };
+}
+
+export async function showInExo(
+  { ids }: AgentInput<"show_in_exo">,
+  agent: string,
+): Promise<AgentAnswer> {
+  // The old look doesn't keep a new email when something else opens
+  if (useAppStore.getState().inboxDesign === "classic" && isWritingNewEmail()) {
+    throw new Refusal("The user is writing in Exo now. Ask them to look when they are done.");
+  }
+  const { what, show } = await prepare(ids);
+  // Nothing may change under the fingers of someone who is about to press a key
+  if (document.hasFocus()) {
+    offerToShow(agent, what, show);
+    return { note: "The user is in Exo now, so it asks them first." };
+  }
+  show();
+  return { note: `Exo is showing them ${what}.` };
 }

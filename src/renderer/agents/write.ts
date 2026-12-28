@@ -3,7 +3,7 @@ import { draftBodyToHtml } from "../../shared/draft-utils";
 import type { DashboardEmail, IpcResponse, LocalDraft } from "../../shared/types";
 import { isWritingNewEmail, leaveWriting } from "../inbox/actions";
 import { deleteLocalDraft, keepLocalDraft } from "../inbox/local-drafts";
-import { findDraft, isMine, nameInList, namePeople, replyTarget } from "../inbox/open-thread";
+import { findDraft, nameOther, namePeople } from "../inbox/open-thread";
 import { selectEveryThread, useAppStore } from "../store";
 import { announce } from "./announce";
 import { conversationOf } from "./read";
@@ -62,12 +62,11 @@ export async function writeReply(
     return draft?.status === "pending" && draft.body === text;
   };
 
-  const answered = replyTarget(emails) ?? latest;
-  const name = nameInList(isMine(answered) ? answered.to : answered.from);
   announce({
     agent,
     kind: "reply",
-    describe: (count) => (count === 1 ? `wrote a reply to ${name}` : `wrote ${count} replies`),
+    describe: (count) =>
+      count === 1 ? `wrote a reply to ${nameOther(emails)}` : `wrote ${count} replies`,
     ids: [threadId],
     undo: () => isUntouched() && saveReply(owner.id, before),
     show: isOnScreen ? undefined : () => openConversation(emails),

@@ -125,11 +125,13 @@ export function getMainWindow(): BrowserWindow | null {
   return mainWindow;
 }
 
-/** Puts Exo in front of whatever the user has open. */
+/**
+ * Puts Exo in front of whatever the user has open, but leaves the keyboard where
+ * it is. Someone typing there would go on typing in Exo, where a single letter
+ * archives or deletes.
+ */
 export function bringForward(): void {
   if (isTestMode || !mainWindow || mainWindow.isDestroyed()) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.show();
-  // Showing the window alone leaves it behind the other app on a Mac
-  app.focus({ steal: true });
+  mainWindow.showInactive();
 }
