@@ -98,5 +98,6 @@ export async function showInExo(
     return { note: "The user is in Exo now, so it asks them first." };
   }
   show();
-  return { note: `Exo is showing them ${what}.` };
+  // Without a name, because a sender's name is not Exo's own words
+  return { note: "It is on their screen now." };
 }

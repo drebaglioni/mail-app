@@ -1,6 +1,8 @@
 import { create } from "zustand";
 
 const NOTICE_MS = 6000;
+// Longer, because the user isn't looking out for it and may be in the middle of something
+const UNEXPECTED_MS = 30_000;
 
 export type Notice = {
   text: string;
@@ -9,7 +11,7 @@ export type Notice = {
   /** Runs once the user can no longer undo. */
   commit?: () => void;
   extra?: { label: string; run: () => void };
-  /** Stays until the user is back in Exo, for what they didn't do themselves. */
+  /** Stays until the user is back in Exo, and longer. For what they didn't do themselves. */
   waitsForUser?: boolean;
 };
 
@@ -25,7 +27,8 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 /** The one message about what just happened, with a way to take it back. */
 export const useNotice = create<NoticeState>((set, get) => {
   const startTimer = () => {
-    timer = setTimeout(get().settleNotice, NOTICE_MS);
+    const ms = get().notice?.waitsForUser ? UNEXPECTED_MS : NOTICE_MS;
+    timer = setTimeout(get().settleNotice, ms);
   };
   const takeAway = () => {
     clearTimeout(timer);

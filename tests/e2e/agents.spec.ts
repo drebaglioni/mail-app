@@ -222,7 +222,8 @@ test.describe("Agents outside Exo", () => {
     await page.evaluate(() => {
       document.hasFocus = () => false;
     });
-    await ask("show_in_exo", { ids: ["demo-007", "demo-html-email"] });
+    const answer = await ask("show_in_exo", { ids: ["demo-007", "demo-html-email"] });
+    expect(answer).toEqual({ isError: false, text: "It is on their screen now." });
     const selected = page.getByRole("region", { name: "Selected emails" });
     await expect(selected).toContainText("2 selected");
     await expect(selected).toContainText("Tech Weekly");
