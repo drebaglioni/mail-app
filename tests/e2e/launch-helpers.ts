@@ -12,6 +12,12 @@ export type LaunchOptions = {
   waitAfterLoad?: number;
 };
 
+/** What a test did to the sample mail must not reach the next one. */
+function resetSampleMail(workerIndex: number) {
+  const database = path.join(__dirname, `../../.dev-data/data/exo-demo-w${workerIndex}.db`);
+  for (const end of ["", "-wal", "-shm"]) fs.rmSync(database + end, { force: true });
+}
+
 /**
  * Launch Electron app for E2E testing with per-worker database isolation.
  *
@@ -22,6 +28,7 @@ export async function launchElectronApp(
   options: LaunchOptions = {},
 ): Promise<{ app: ElectronApplication; page: Page }> {
   const { workerIndex = 0, extraEnv = {}, waitAfterLoad } = options;
+  resetSampleMail(workerIndex);
 
   const app = await electron.launch({
     args: [path.join(__dirname, "../../out/main/index.js")],

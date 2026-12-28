@@ -1,11 +1,5 @@
 import { test, expect, Page, ElectronApplication, Locator } from "@playwright/test";
-import path from "path";
-import { existsSync, unlinkSync, readdirSync } from "fs";
-import {
-  launchElectronApp as _launchElectronApp,
-  takeScreenshot,
-  closeApp,
-} from "./launch-helpers";
+import { launchElectronApp, takeScreenshot, closeApp } from "./launch-helpers";
 
 /**
  * E2E Tests for Undo Send feature
@@ -21,46 +15,6 @@ import {
  *
  * Run with: npx playwright test tests/e2e/undo-send.spec.ts
  */
-
-/**
- * Reset the test environment so each suite starts clean:
- * - Delete electron-store config (resets undo send delay to default 5s)
- * - Delete the demo database (removes stale snooze/archive/trash state from previous runs)
- *
- * The demo DB is recreated by sync:init on every app launch, so deleting it is safe.
- */
-function resetTestEnvironment(workerIndex: number) {
-  const home = process.env.HOME || "/root";
-
-  // Only delete THIS worker's demo database to avoid interfering with parallel workers.
-  // Config files are shared global state and must NOT be deleted during parallel runs.
-  const workerDbPattern = `exo-demo-w${workerIndex}.db`;
-  const demoDirs = [
-    path.join(home, "Library/Application Support/Electron/data"),
-    path.join(home, "Library/Application Support/exo/data"),
-    path.join(home, ".config/Electron/data"),
-    path.join(home, ".config/exo/data"),
-  ];
-  for (const dir of demoDirs) {
-    if (!existsSync(dir)) continue;
-    try {
-      for (const file of readdirSync(dir)) {
-        if (file.startsWith(workerDbPattern)) {
-          unlinkSync(path.join(dir, file));
-        }
-      }
-    } catch {
-      /* dir may not exist */
-    }
-  }
-}
-
-async function launchElectronApp(
-  workerIndex: number,
-): Promise<{ app: ElectronApplication; page: Page }> {
-  resetTestEnvironment(workerIndex);
-  return _launchElectronApp({ workerIndex });
-}
 
 /** Close any open compose view/inline reply to get back to clean state */
 async function closeAnyOpenModal(page: Page) {
@@ -137,7 +91,7 @@ test.describe("Undo Send - Inline Reply", () => {
   let page: Page;
 
   test.beforeAll(async ({}, testInfo) => {
-    const result = await launchElectronApp(testInfo.workerIndex);
+    const result = await launchElectronApp({ workerIndex: testInfo.workerIndex });
     electronApp = result.app;
     page = result.page;
 
@@ -197,7 +151,7 @@ test.describe("Undo Send - Inline Reply", () => {
     await takeScreenshot(electronApp, page, "undo-send-04-reply-typed");
 
     // Click the Send button (non-disabled)
-    const sendButton = page.locator("button:has-text('Send'):not([disabled])").first();
+    const sendButton = page.getByTestId("inline-compose-send");
     await expect(sendButton).toBeVisible({ timeout: 5000 });
     await clickSendUntilQueued(page, sendButton);
 
@@ -228,7 +182,7 @@ test.describe("Undo Send - Inline Reply Undo Action", () => {
 
   // Use a fresh app instance so the state is clean for the undo test
   test.beforeAll(async ({}, testInfo) => {
-    const result = await launchElectronApp(testInfo.workerIndex);
+    const result = await launchElectronApp({ workerIndex: testInfo.workerIndex });
     electronApp = result.app;
     page = result.page;
 
@@ -273,7 +227,7 @@ test.describe("Undo Send - Inline Reply Undo Action", () => {
     await takeScreenshot(electronApp, page, "undo-send-06-undo-test-typed");
 
     // Send the reply
-    const sendButton = page.locator("button:has-text('Send'):not([disabled])").first();
+    const sendButton = page.getByTestId("inline-compose-send");
     await expect(sendButton).toBeVisible({ timeout: 5000 });
     await clickSendUntilQueued(page, sendButton);
     await page.waitForTimeout(300);
@@ -307,7 +261,7 @@ test.describe("Undo Send - New Email Compose", () => {
   let page: Page;
 
   test.beforeAll(async ({}, testInfo) => {
-    const result = await launchElectronApp(testInfo.workerIndex);
+    const result = await launchElectronApp({ workerIndex: testInfo.workerIndex });
     electronApp = result.app;
     page = result.page;
 
@@ -361,7 +315,7 @@ test.describe("Undo Send - New Email Compose", () => {
     await takeScreenshot(electronApp, page, "undo-send-11-compose-filled");
 
     // Click Send
-    const sendButton = page.locator("button:has-text('Send'):not([disabled])").first();
+    const sendButton = page.getByTestId("inline-compose-send");
     await expect(sendButton).toBeVisible({ timeout: 5000 });
     await clickSendUntilQueued(page, sendButton);
     await page.waitForTimeout(300);
@@ -410,7 +364,7 @@ test.describe("Undo Send - New Email Compose", () => {
     await editor.click();
     await editor.type("Body content for undo test.", { delay: 10 });
 
-    const sendButton = page.locator("button:has-text('Send'):not([disabled])").first();
+    const sendButton = page.getByTestId("inline-compose-send");
     await expect(sendButton).toBeVisible({ timeout: 5000 });
     await clickSendUntilQueued(page, sendButton);
     await page.waitForTimeout(300);
@@ -445,7 +399,7 @@ test.describe("Undo Send - Forward", () => {
   let page: Page;
 
   test.beforeAll(async ({}, testInfo) => {
-    const result = await launchElectronApp(testInfo.workerIndex);
+    const result = await launchElectronApp({ workerIndex: testInfo.workerIndex });
     electronApp = result.app;
     page = result.page;
 
@@ -495,7 +449,7 @@ test.describe("Undo Send - Forward", () => {
 
     await takeScreenshot(electronApp, page, "undo-send-16-forward-filled");
 
-    const sendButton = page.locator("button:has-text('Send'):not([disabled])").first();
+    const sendButton = page.getByTestId("inline-compose-send");
     if (await sendButton.isVisible({ timeout: 3000 }).catch(() => false)) {
       await clickSendUntilQueued(page, sendButton);
       await page.waitForTimeout(500);
@@ -527,7 +481,7 @@ test.describe("Undo Send - Settings Configuration", () => {
   let page: Page;
 
   test.beforeAll(async ({}, testInfo) => {
-    const result = await launchElectronApp(testInfo.workerIndex);
+    const result = await launchElectronApp({ workerIndex: testInfo.workerIndex });
     electronApp = result.app;
     page = result.page;
 
