@@ -210,7 +210,8 @@ function prepare(
   const decoded = isHtmlContent(shown) ? shown : decodeEntities(shown);
   const isHtml = isHtmlContent(decoded);
 
-  const content = isHtml ? DOMPurify.sanitize(decoded, CONFIG) : textToContent(decoded);
+  // An email that can't be read as HTML is shown as it came, not as an empty page
+  const content = (isHtml && DOMPurify.sanitize(decoded, CONFIG)) || textToContent(decoded);
   const isLayout = isHtml && isDesigned(decoded);
   const hiddenPictures = handlePictures(content, { isLayout, showsPictures });
   if (ask) markQuote(content, ask);

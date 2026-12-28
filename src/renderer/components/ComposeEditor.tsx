@@ -410,6 +410,7 @@ export function ComposeEditor({
     autofocus: autoFocus ? "end" : false,
     editorProps: {
       attributes: {
+        "aria-label": "Message body",
         class:
           "text-sm leading-relaxed max-w-none focus:outline-none min-h-[100px] p-3 exo-text-primary",
       },
