@@ -27,7 +27,9 @@ const screen = (name) => {
   sh("rm -f /tmp/screen.png; screencapture -x /tmp/screen.png");
   picture(name, "/tmp/screen.png");
 };
+const only = process.env.ONLY ?? "";
 const part = async (name, run) => {
+  if (!name.includes(only)) return;
   say(`=== ${name}`);
   try {
     await run();
@@ -147,7 +149,7 @@ const pressDownload = async (name, from, patch) => {
     env: { ...process.env, EXO_DEMO_MODE: "true", TEST_WORKER_INDEX: "8" },
   });
   const page = await app.firstWindow();
-  await page.locator(".inbox-row").first().waitFor({ timeout: 20_000 });
+  await page.locator(".inbox-row, [data-thread-id]").first().waitFor({ timeout: 30_000 });
   const story = await page.evaluate(async () => {
     const out = [];
     const start = Date.now();
@@ -163,7 +165,7 @@ const pressDownload = async (name, from, patch) => {
     const download = window.api.updates
       .download()
       .then((answer) => note(`download: ${JSON.stringify(answer).slice(0, 500)}`));
-    await Promise.race([download, new Promise((resolve) => setTimeout(resolve, 75_000))]);
+    await Promise.race([download, new Promise((resolve) => setTimeout(resolve, 180_000))]);
     await new Promise((resolve) => setTimeout(resolve, 5000));
     note(`status: ${JSON.stringify(await window.api.updates.getStatus()).slice(0, 400)}`);
     return out;

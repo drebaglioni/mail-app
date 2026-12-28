@@ -9,52 +9,20 @@ permissions:
   contents: read
 
 jobs:
-  packaged:
+  old-download:
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 40
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-latest, macos-15, macos-15-intel]
-    env:
-      NODE_OPTIONS: --max-old-space-size=4096
-      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        mac: [macos-latest, macos-15]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npm run test:unit
-        continue-on-error: true
-      # Older than what is published, so that it finds an update
-      - run: npm version 0.15.0 --no-git-tag-version
-      - run: npm run build
-      - run: npx electron-builder --publish never
-      - name: Smoke test packaged app
-        run: EXO_PACKAGED_BINARY="$(ls -d release/mac*/Exo.app)/Contents/MacOS/Exo" npx playwright test --project=packaged --reporter=line
-        continue-on-error: true
-      - name: Try it
-        run: node scripts/mac-try.mjs
-
-  # Intel Macs, because GitHub is short of the newer ones
-  click-through:
-    runs-on: macos-15-intel
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        quarter: [1, 2, 3, 4]
-    env:
-      NODE_OPTIONS: --max-old-space-size=4096
-      EXO_DEMO_MODE: true
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-      - run: npx playwright test --project=e2e --shard=${{ matrix.quarter }}/4 --workers=1 --reporter=line
+      - run: npm ci --ignore-scripts
+      - run: node scripts/mac-try.mjs
+        env:
+          ONLY: Download in the real 0.15.4
