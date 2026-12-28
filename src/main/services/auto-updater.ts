@@ -1,10 +1,13 @@
+import { execFile } from "child_process";
 import { EventEmitter } from "events";
-import { app } from "electron";
+import { promisify } from "util";
+import { app, shell } from "electron";
 import { autoUpdater, type UpdateInfo } from "electron-updater";
 import { checkpointWal } from "../db";
 import { createLogger } from "./logger";
 
 const log = createLogger("auto-updater");
+const REPO = { owner: "drebaglioni", repo: "mail-app" };
 
 export type UpdateStatus =
   | { state: "idle" }
@@ -15,6 +18,18 @@ export type UpdateStatus =
   | { state: "error"; message: string };
 
 type AutoUpdaterEvent = "status-changed";
+
+/** macOS lets an app replace itself only if it was signed with an Apple certificate. */
+async function canReplaceItself(): Promise<boolean> {
+  if (process.platform !== "darwin") return true;
+  try {
+    const { stderr } = await promisify(execFile)("/usr/bin/codesign", ["-dv", process.execPath]);
+    return /^TeamIdentifier=(?!not set)/m.test(stderr);
+  } catch {
+    // Not signed at all
+    return false;
+  }
+}
 
 class AutoUpdateService extends EventEmitter {
   private _status: UpdateStatus = { state: "idle" };
@@ -107,8 +122,7 @@ class AutoUpdateService extends EventEmitter {
     if (app.isPackaged) {
       autoUpdater.setFeedURL({
         provider: "github",
-        owner: "drebaglioni",
-        repo: "mail-app",
+        ...REPO,
         private: true,
         token: process.env.GH_TOKEN || undefined,
       });
@@ -180,7 +194,15 @@ class AutoUpdateService extends EventEmitter {
       this.setStatus({ state: "idle" });
       return;
     }
-    if (this._status.state === "downloading" || this._status.state === "downloaded") {
+    const status = this._status;
+    if (status.state === "downloading" || status.state === "downloaded") {
+      return;
+    }
+    if (status.state === "available" && !(await canReplaceItself())) {
+      const { owner, repo } = REPO;
+      await shell.openExternal(
+        `https://github.com/${owner}/${repo}/releases/tag/v${status.version}`,
+      );
       return;
     }
     // Immediately show progress bar at 0% so the UI reacts before
