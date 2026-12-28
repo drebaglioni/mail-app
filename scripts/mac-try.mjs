@@ -145,6 +145,9 @@ await part("update from inside the app", async () => {
   for (const line of story) say(line);
   await page.screenshot({ path: "/tmp/page.png" });
   picture("after-download", "/tmp/page.png");
+  await wait(5000);
+  screen("after-download-screen");
+  say("browser:", sh("pgrep -l Safari || true"));
   let isGone = false;
   app.process().on("exit", () => (isGone = true));
   await page.evaluate(() => window.api.updates.install()).catch(() => {});
