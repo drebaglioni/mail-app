@@ -1,0 +1,72 @@
+# Temporary: tries the connection for agents on a real Mac. Publishes nothing. Removed again afterwards.
+name: Try on a Mac
+
+on:
+  push:
+    branches: [claude/eloquent-hawking-6ae7lo]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-try
+  cancel-in-progress: true
+
+jobs:
+  packaged:
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-latest, macos-15]
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm version 0.16.1 --no-git-tag-version
+      - run: npm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+      - run: npx electron-builder --mac dir --publish never
+      - name: Smoke test packaged app
+        if: ${{ !cancelled() }}
+        env:
+          EXO_PACKAGED_BINARY: release/mac-arm64/Exo.app/Contents/MacOS/Exo
+        run: npx playwright test --project=packaged --reporter=line
+      - name: Agents, start to finish
+        if: ${{ !cancelled() }}
+        run: node scripts/mac-try.mjs
+      - name: Agents, click-through
+        if: ${{ !cancelled() }}
+        env:
+          EXO_DEMO_MODE: true
+        run: npx playwright test --project=e2e tests/e2e/agents.spec.ts tests/e2e/agent-safety.spec.ts --workers=1 --reporter=line
+      - name: Unit tests
+        if: ${{ !cancelled() }}
+        run: npm run test:unit
+
+  click-through:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+      EXO_DEMO_MODE: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright test --project=e2e --shard=${{ matrix.part }}/4 --workers=1 --reporter=line
