@@ -60,7 +60,7 @@ Do not allow flaky tests. If you have 1 test that fails in a large test run, don
 - Always include a list of the changes you made
 - Prior to making a pull request, run the type checker, linter and unit tests. CI runs the e2e and integration tests on the PR, so don't hold the PR for them.
 - `npm run pre-pr` (LLM evals, agentic-verify, real-Gmail tests) is optional. Use it for risky changes to prompts, sync or OAuth; it doesn't block opening or merging a PR.
-- Once a pull request has been open for a branch, you should ask me whether you should commit and push changes to that branch. After every push to a branch, include a link to the branch in the output to me so I can quickly navigate to the PR.
+- Once a pull request is open for a branch, keep committing and pushing to it like to any other feature branch (see Git commands). After every push to a branch, include a link to the branch in the output to me so I can quickly navigate to the PR.
 - **After opening a PR, autonomously run `/review` then `/reviewloop`** without waiting to be asked. `/review` catches pre-landing issues (SQL safety, LLM trust boundaries, structural problems); `/reviewloop` then iterates against Greptile/Devin/other bots until comments are resolved and CI is green. Still surface major decisions or contested changes back to me — autonomy is about not asking for permission to start, not about silently shipping judgment calls.
 - **Attach screenshots to PRs with visual changes.** Any PR that touches UI — color/style tweaks, new components, layout changes, new UX flows, new buttons/panels — must include screenshots in the PR body so the reviewer can see what to expect without checking out the branch. Capture each meaningful state (e.g. empty / loaded / error, hover, before/after for restyles). For multi-step flows, prefer a short GIF or an ordered sequence of shots with captions. Use the electron-devtools-testing / browser tooling to capture, since the app is Electron. Non-visual PRs (refactors, backend-only, infra) don't need this.
 
@@ -76,9 +76,11 @@ Generally i will give one git worktree one branch to work with and itll be clear
 ### Safe (run freely without confirmation)
 - Read-only: `git status`, `git log`, `git diff`, `git show`, `git branch` (listing), `git remote -v`, `git tag` (listing), `git rev-parse`, `git ls-files`, `git blame`, `git shortlog`, `git stash list`
 - Local writes: `git add`, `git commit`, `git fetch`, `git checkout <branch>` / `git switch`, `git branch <name>` (creating), `git stash`, `git stash pop`, `git merge`, `git pull`
+- `git push` to your feature branch, as soon as the commits look good: the type checker, linter and unit tests pass, so do the e2e tests for what you changed, and nothing in them is secret or half done. Don't ask, just tell me what you pushed.
 
 ### Requires confirmation
-- `git push` — makes changes visible to others; always ask first
+- `git push` if a check fails or you have doubts about a commit, and to any branch but your feature branch
+- Anything that updates the app for everyone: pushing a version tag (`v*`), publishing a release, or running the release workflow. Never do these unless I ask for that release.
 - `git push --force` — **never do this without explicitly asking the user first and getting approval**. Even if the situation seems to call for it, always check first.
 - `git reset --hard` — never without explicit approval
 - `git rebase` — never without explicit approval
