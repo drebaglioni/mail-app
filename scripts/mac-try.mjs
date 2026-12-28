@@ -41,7 +41,7 @@ const part = async (name, run) => {
   }
 };
 const APP = "/Applications/Exo.app";
-const running = () => sh(`pgrep -f ${APP}/Contents/MacOS/Exo || true`).split("\n").filter(Boolean);
+const running = () => sh("pgrep -f Exo.app/Contents/MacOS/Exo || true").split("\n").filter(Boolean);
 const quit = async () => {
   const start = Date.now();
   sh(`osascript -e 'tell application "${APP}" to quit'`, 15_000);
@@ -55,7 +55,10 @@ const install = (from) => {
   const mark = `0083;${Math.floor(Date.now() / 1000).toString(16)};Safari;${randomUUID()}`;
   sh(`xattr -r -w com.apple.quarantine '${mark}' ${APP}`);
 };
-const open = (extra = "") => sh(`open ${extra.includes("--env") ? extra : ""} ${APP} ${extra.includes("--args") ? extra : ""}`);
+const open = (extra = "") =>
+  sh(
+    `open ${extra.includes("--env") ? extra : ""} ${APP} ${extra.includes("--args") ? extra : ""}`,
+  );
 /** Runs something in the window of an app that was opened like from the Finder. */
 const inWindow = async (run, tries = 60) => {
   for (let i = 0; i < tries; i++) {
@@ -87,8 +90,18 @@ const VERSION = process.env.VERSION;
 const release = `https://github.com/drebaglioni/mail-app/releases/download`;
 const get = (version, name) => {
   const url = `${release}/v${version}/exo-${version}-arm64-mac.dmg`;
-  say(sh(`curl -sSL -o /tmp/${name}.dmg ${url} && ls -l /tmp/${name}.dmg && shasum -a 256 /tmp/${name}.dmg`, 180_000));
-  say(sh(`hdiutil attach -nobrowse -mountpoint /tmp/${name} /tmp/${name}.dmg | tail -1; ls /tmp/${name}`, 120_000));
+  say(
+    sh(
+      `curl -sSL -o /tmp/${name}.dmg ${url} && ls -l /tmp/${name}.dmg && shasum -a 256 /tmp/${name}.dmg`,
+      180_000,
+    ),
+  );
+  say(
+    sh(
+      `hdiutil attach -nobrowse -mountpoint /tmp/${name} /tmp/${name}.dmg | tail -1; ls /tmp/${name}`,
+      120_000,
+    ),
+  );
 };
 /** Like a double click in the Finder, without waiting for whatever macOS asks. */
 const doubleClick = () => {
@@ -97,44 +110,63 @@ const doubleClick = () => {
   child.stderr.on("data", (text) => say("open says:", String(text).trim()));
   return child;
 };
-const closeDialog = () => sh("killall CoreServicesUIAgent");
+const cancel = () =>
+  sh(
+    `osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "Cancel" of window 1'`,
+    20_000,
+  );
 const versionOf = () => sh(`defaults read ${APP}/Contents/Info CFBundleShortVersionString`);
 
-/** Opens a freshly downloaded copy, notes what macOS says, then follows the step with the command. */
+/** Opens a freshly downloaded copy, presses Cancel on what macOS says, runs the command and opens it again. */
 const steps = async (name, from) => {
   install(from);
-  say("installed:", versionOf(), sh(`codesign -dv ${APP} | grep -i -E "signature|flags"`));
+  say("installed:", versionOf());
   const first = doubleClick();
-  let waited = 0;
-  for (const seconds of [5, 20, 45]) {
-    await wait((seconds - waited) * 1000);
-    waited = seconds;
-    say(`after ${seconds}s runs:`, running().length > 0, "asking:", sh("pgrep -l CoreServicesUIAgent || true"));
-    screen(`${name}-first-open-${seconds}s`);
-  }
+  await wait(20_000);
+  say("processes while macOS asks:", running().length);
+  screen(`${name}-first-open`);
+  say("Cancel:", cancel());
+  await wait(3000);
+  say("processes after Cancel:", running().length);
+  screen(`${name}-cancelled`);
   first.kill();
-  closeDialog();
-  for (const pid of running()) sh(`kill -9 ${pid}`);
-  await wait(2000);
-  say("xattr:", sh(`xattr -cr ${APP}`));
+  say("the command:", sh(`xattr -cr ${APP}`) || "ok");
   doubleClick();
   await wait(12_000);
   say("after the command, runs:", running().length > 0);
   screen(`${name}-after-the-command`);
   await quit();
 };
+/** The same with the command before the first opening, which should ask nothing. */
+const commandFirst = async (name, from) => {
+  install(from);
+  say("the command:", sh(`xattr -cr ${APP}`) || "ok");
+  doubleClick();
+  await wait(12_000);
+  say("command first, runs:", running().length > 0);
+  screen(`${name}-command-first`);
+  await quit();
+};
 const published = () =>
-  sh(`curl -sIL -o /dev/null -w '%{http_code}' ${release}/v${VERSION}/exo-${VERSION}-arm64-mac.dmg`) === "200";
+  sh(
+    `curl -sIL -o /dev/null -w '%{http_code}' ${release}/v${VERSION}/exo-${VERSION}-arm64-mac.dmg`,
+  ) === "200";
 const building = () =>
-  sh(`gh api "repos/drebaglioni/mail-app/actions/workflows/release.yml/runs?per_page=6" --jq '[.workflow_runs[] | select(.status=="in_progress")] | length'`);
+  sh(
+    `gh api "repos/drebaglioni/mail-app/actions/workflows/release.yml/runs?per_page=6" --jq '[.workflow_runs[] | select(.status=="in_progress")] | length'`,
+  );
 
 get("0.15.4", "old");
 if (!published()) {
   // Macs are scarce, so this one may come before the build is over. 0.15.4 was packed the same way
-  await part("a download packed the same way", () => steps("same-way", "/tmp/old/Exo.app"));
+  await part("command first, packed the same way", () =>
+    commandFirst("same-way", "/tmp/old/Exo.app"),
+  );
+  await part("steps, packed the same way", () => steps("same-way", "/tmp/old/Exo.app"));
   const until = Date.now() + 14 * 60_000;
   // Between two steps of a build nothing runs for a moment, so once is not enough
-  for (let idle = 0; idle < 4 && !published() && Date.now() < until; await wait(20_000)) idle = building() === "0" ? idle + 1 : 0;
+  for (let idle = 0; idle < 4 && !published() && Date.now() < until; await wait(20_000))
+    idle = building() === "0" ? idle + 1 : 0;
 }
 if (!published()) {
   say(`${VERSION} is not there yet. Release builds running: ${building()}`);
@@ -144,7 +176,11 @@ get(VERSION, "new");
 say(sh("lipo -archs /tmp/new/Exo.app/Contents/MacOS/Exo"));
 
 await part("from 0.15.4 to the published one, and back", async () => {
-  for (const [name, from] of [["old", "/tmp/old/Exo.app"], ["new", "/tmp/new/Exo.app"], ["back", "/tmp/old/Exo.app"]]) {
+  for (const [name, from] of [
+    ["old", "/tmp/old/Exo.app"],
+    ["new", "/tmp/new/Exo.app"],
+    ["back", "/tmp/old/Exo.app"],
+  ]) {
     install(from);
     sh(`xattr -cr ${APP}`);
     open("--env EXO_DEMO_MODE=true");
@@ -163,15 +199,9 @@ await part("the steps from the release page", async () => {
   await quit();
 });
 
-await part("the command first, then a double click", async () => {
-  install("/tmp/new/Exo.app");
-  say("xattr:", sh(`xattr -cr ${APP}`));
-  doubleClick();
-  await wait(12_000);
-  say("runs:", running().length > 0, "asking:", sh("pgrep -l CoreServicesUIAgent || true"));
-  screen("command-first");
-  await quit();
-});
+await part("the command first, then a double click", () =>
+  commandFirst("published", "/tmp/new/Exo.app"),
+);
 
 say("done");
 process.exit(0);
