@@ -36,7 +36,7 @@ function mergeAndSortSearchResults(
  * Merge, deduplicate, and group search results into threads.
  * Uses the same groupByThread logic as the main inbox view.
  */
-function mergeAndThreadSearchResults(
+export function mergeAndThreadSearchResults(
   localResults: readonly DashboardEmail[],
   remoteResults: readonly DashboardEmail[],
   currentUserEmail?: string,

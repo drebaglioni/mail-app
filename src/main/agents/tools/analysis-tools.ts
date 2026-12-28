@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { type ToolDefinition, ToolRiskLevel } from "./types";
 import type { DashboardEmail } from "../../../shared/types";
-import { htmlToPlainText } from "../../util/html-to-text";
+import { htmlToPlainText } from "../../../shared/html-to-text";
 
 const analyzeEmail: ToolDefinition<{ emailId: string }> = {
   name: "analyze_email",

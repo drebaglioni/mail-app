@@ -28,6 +28,7 @@ import { Message, prepareMessage } from "./Message";
 import {
   findDraft,
   isMine,
+  loadConversation,
   replyTarget,
   selectOpenEmails,
   writeReply,
@@ -48,23 +49,11 @@ function useLoadedEmails(): { emails: DashboardEmail[]; isMissing: boolean } {
 
   const { isFetched } = useQuery({
     queryKey: ["open-thread", threadId, emailId],
+    // Without an email the app holds, it was opened from somewhere else, such as
+    // a suggestion in the ⌘K box
     queryFn: async () => {
-      const state = useAppStore.getState();
-      let accountId = selectOpenEmails(state)[0]?.accountId;
-      if (!accountId && emailId) {
-        // Opened from somewhere else, such as a suggestion in the ⌘K box
-        const found: IpcResponse<DashboardEmail | null> = await window.api.gmail.getEmail(emailId);
-        if (!found.success || !found.data) return false;
-        state.addEmails([found.data]);
-        accountId = found.data.accountId;
-      }
-      if (!accountId) return false;
-      const thread: IpcResponse<DashboardEmail[]> = await window.api.emails.getThread(
-        threadId,
-        accountId,
-      );
-      if (thread.success) useAppStore.getState().addEmails(thread.data);
-      return thread.success;
+      const id = selectOpenEmails(useAppStore.getState())[0]?.id ?? emailId;
+      return id !== null && (await loadConversation(id)) !== null;
     },
     enabled: threadId !== null,
     gcTime: 0,

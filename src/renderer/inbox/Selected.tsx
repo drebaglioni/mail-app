@@ -5,7 +5,7 @@ import {
   batchTrash,
 } from "../hooks/useBatchActions";
 import { getSenderIdentity } from "../services/email-capsule";
-import { selectSplitFilteredThreads, useAppStore } from "../store";
+import { selectEveryThread, selectSplitFilteredThreads, useAppStore } from "../store";
 import { decodeHtmlEntities } from "../utils/decode-html-entities";
 import { Dock } from "./Dock";
 import { SnoozeButton } from "./SnoozeList";
@@ -14,25 +14,32 @@ import { SnoozeButton } from "./SnoozeList";
 export function Selected() {
   const ids = useAppStore((s) => s.selectedThreadIds);
   const { threads } = useAppStore(selectSplitFilteredThreads);
+  const everyThread = useAppStore(selectEveryThread);
   const { selectAllThreads, clearSelectedThreads, toggleThreadSelected } = useAppStore.getState();
+
+  // The buttons act on every checked email. An agent can also check ones that
+  // aren't in the list beside this, so those follow the ones that are.
+  const checked = new Map(
+    [...threads, ...everyThread]
+      .filter((thread) => ids.has(thread.threadId))
+      .map((thread) => [thread.threadId, thread]),
+  );
 
   return (
     <section className="inbox-page" aria-label="Selected emails">
-      <h1>{ids.size} selected</h1>
+      <h1>{checked.size} selected</h1>
       <div className="inbox-read">
-        {threads
-          .filter((thread) => ids.has(thread.threadId))
-          .map((thread) => (
-            <button
-              key={thread.threadId}
-              className="inbox-section inbox-folded"
-              title="Unselect"
-              onClick={() => toggleThreadSelected(thread.threadId)}
-            >
-              <b>{getSenderIdentity({ from: thread.displaySender }).name}</b>
-              <span>{decodeHtmlEntities(thread.subject)}</span>
-            </button>
-          ))}
+        {[...checked.values()].map((thread) => (
+          <button
+            key={thread.threadId}
+            className="inbox-section inbox-folded"
+            title="Unselect"
+            onClick={() => toggleThreadSelected(thread.threadId)}
+          >
+            <b>{getSenderIdentity({ from: thread.displaySender }).name}</b>
+            <span>{decodeHtmlEntities(thread.subject)}</span>
+          </button>
+        ))}
       </div>
       <Dock role="toolbar" aria-label="Selected emails">
         <button className="inbox-primary" onClick={batchArchive} title="Archive (E)">

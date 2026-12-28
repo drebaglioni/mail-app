@@ -1,6 +1,6 @@
 import { createSelector } from "reselect";
 import { shallow } from "zustand/shallow";
-import type { DashboardEmail } from "../../shared/types";
+import type { DashboardEmail, IpcResponse } from "../../shared/types";
 import { selectAdvanceThreads, useAppStore } from "../store";
 import { getSenderIdentity } from "../services/email-capsule";
 import { trackEvent } from "../services/posthog";
@@ -28,6 +28,31 @@ export const selectOpenEmails = createSelector(
   },
   { memoizeOptions: { resultEqualityCheck: shallow } },
 );
+
+/**
+ * Gets every email of a conversation, from any of its ids, with what the app
+ * doesn't hold yet. Null if there is no such email.
+ */
+export async function loadConversation(id: string): Promise<DashboardEmail[] | null> {
+  const state = useAppStore.getState();
+  const isIt = (email: DashboardEmail) => email.id === id || email.threadId === id;
+  let known = state.emails.find(isIt) ?? state.sentEmails.find(isIt);
+  if (!known) {
+    const found: IpcResponse<DashboardEmail | null> = await window.api.gmail.getEmail(id);
+    if (!found.success || !found.data) return null;
+    known = found.data;
+    state.addEmails([known]);
+  }
+  const { threadId, accountId } = known;
+  if (accountId) {
+    const thread: IpcResponse<DashboardEmail[]> = await window.api.emails.getThread(
+      threadId,
+      accountId,
+    );
+    if (thread.success) useAppStore.getState().addEmails(thread.data);
+  }
+  return selectOpenEmails({ ...useAppStore.getState(), selectedThreadId: threadId });
+}
 
 export function isStarred(emails: DashboardEmail[]): boolean {
   return emails.some((email) => email.labelIds?.includes("STARRED"));
@@ -73,6 +98,11 @@ export function replyTarget(emails: DashboardEmail[]): DashboardEmail | undefine
 export function isOwnAddress(address: string): boolean {
   const email = getSenderIdentity({ from: address }).email.toLowerCase();
   return useAppStore.getState().accounts.some((account) => account.email.toLowerCase() === email);
+}
+
+/** Someone's name, or what comes before the @, as in the list. */
+export function nameInList(from: string): string {
+  return getSenderIdentity({ from }).name.split("@")[0];
 }
 
 /** Who an email goes to, short enough for the column beside it. */

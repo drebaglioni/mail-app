@@ -20,7 +20,7 @@ export function isWritingNewEmail(): boolean {
 }
 
 /** Puts away whatever is being written. It is saved as a draft. */
-function leaveWriting(): void {
+export function leaveWriting(): void {
   if (isWritingNewEmail()) window.dispatchEvent(new Event(CLOSE_COMPOSE_EVENT));
   else useAppStore.getState().closeCompose();
 }
@@ -149,6 +149,17 @@ export async function snoozeEmail(
   return saved.data;
 }
 
+/** Takes a snooze back, so that the thread is where it was before. */
+export async function undoSnooze(threadId: string, accountId: string): Promise<void> {
+  const store = useAppStore.getState();
+  const returnedAt = store.unsnoozedReturnTimes.get(threadId);
+  store.removeSnoozedThread(threadId);
+  await call("Couldn’t undo the snooze", window.api.snooze.unsnooze(threadId, accountId));
+  // It counts as back from its snooze now, which puts it at the top as if it were new
+  if (returnedAt === undefined) store.removeRecentlyUnsnoozedThread(threadId);
+  else store.addRecentlyUnsnoozedThread(threadId, returnedAt);
+}
+
 /**
  * Corrects whether someone is waiting on the user. Saved only once it can't be
  * undone, because saving also teaches Exo and a slip shouldn't.
@@ -192,7 +203,8 @@ export function setNeedsYou(thread: EmailThread, needsReply: boolean): void {
   });
 }
 
-function assign(thread: EmailThread, tabId: string | null): void {
+/** Puts a thread in a tab by hand. Null leaves it to the rules of the tabs again. */
+export function assignTab(thread: EmailThread, tabId: string | null): void {
   const { assignThreadToSplit, clearThreadSplitAssignment } = useAppStore.getState();
   const { accountId } = thread.latestEmail;
   const { threadId } = thread;
@@ -239,7 +251,7 @@ export function moveThread(thread: EmailThread, target: InboxSplit | "inbox"): v
   const before = splitAssignments.get(thread.threadId) ?? null;
   const visibleBefore = selectInbox(useAppStore.getState()).visible;
 
-  assign(thread, target === "inbox" ? INBOX_TAB_ID : target.id);
+  assignTab(thread, target === "inbox" ? INBOX_TAB_ID : target.id);
   const stillVisible = selectInbox(useAppStore.getState()).visible.some(
     (t) => t.threadId === thread.threadId,
   );
@@ -258,7 +270,7 @@ export function moveThread(thread: EmailThread, target: InboxSplit | "inbox"): v
           ? `Also in ${target.name}`
           : `Moved to ${target.name}`,
     undo: () => {
-      assign(thread, before);
+      assignTab(thread, before);
       openThread(thread);
     },
     extra: canRemember

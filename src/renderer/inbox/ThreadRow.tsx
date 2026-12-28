@@ -1,19 +1,12 @@
 import { memo, type MouseEvent, type ReactNode } from "react";
-import { HEURISTIC_ANALYSIS_REASON } from "../../shared/types";
 import { useAppStore, type EmailThread } from "../store";
-import { getSenderIdentity } from "../services/email-capsule";
 import { decodeHtmlEntities } from "../utils/decode-html-entities";
 import { findCode, findTotal, isReceipt } from "./facts";
+import { wantsOf } from "./inbox-model";
 import type { KeyLabel } from "./key-email";
+import { nameInList } from "./open-thread";
 import { usePage } from "./page";
 import { shortDate } from "./short-date";
-
-/** What the sender wants. Until Exo has worked it out, the closest thing there is. */
-function wants({ analysis, latestReceivedEmail, subject }: EmailThread): string {
-  if (analysis?.wants) return analysis.wants;
-  if (analysis?.reason && analysis.reason !== HEURISTIC_ANALYSIS_REASON) return analysis.reason;
-  return decodeHtmlEntities(latestReceivedEmail.snippet ?? subject);
-}
 
 /** One line of the list. Asks the store itself, so J and K redraw only two of them. */
 export const ThreadRow = memo(function ThreadRow({
@@ -58,10 +51,10 @@ export const ThreadRow = memo(function ThreadRow({
       aria-current={current}
       onClick={(event) => onClick(thread, event)}
     >
-      <b>{getSenderIdentity({ from: thread.displaySender }).name.split("@")[0]}</b>
+      <b>{nameInList(thread.displaySender)}</b>
       <span>
         {text ??
-          (code ? `Code ${code}` : needsYou ? wants(thread) : decodeHtmlEntities(thread.subject))}
+          (code ? `Code ${code}` : needsYou ? wantsOf(thread) : decodeHtmlEntities(thread.subject))}
       </span>
       {total && <data value={total}>{total}</data>}
       <time>{label?.text ?? shortDate(thread.latestReceivedDate)}</time>

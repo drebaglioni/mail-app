@@ -26,15 +26,19 @@ export function useInboxData(): void {
   // reordered (e.g. primary flag toggled, new account inserted).
   const accountIdsKey = [...targetAccountIds].sort().join(",");
 
-  // Load snoozed emails on mount / account switch. Fans out across accounts
-  // in unified mode. Also processes any snoozes that expired while the app
+  // Load snoozed emails, also of accounts that aren't on screen, because agents
+  // see every account. Also processes any snoozes that expired while the app
   // was closed.
+  const everyAccountIdsKey = accounts
+    .map((a) => a.id)
+    .sort()
+    .join(",");
   useEffect(() => {
-    if (targetAccountIds.length === 0) return;
+    if (!everyAccountIdsKey) return;
     let cancelled = false;
     (async () => {
       const responses = await Promise.all(
-        targetAccountIds.map((aid) =>
+        everyAccountIdsKey.split(",").map((aid) =>
           window.api.snooze
             .list(aid)
             .then((r: { success: boolean; data?: SnoozedEmail[]; expired?: SnoozedEmail[] }) => r)
@@ -64,45 +68,26 @@ export function useInboxData(): void {
     return () => {
       cancelled = true;
     };
-  }, [accountIdsKey, setSnoozedThreads]);
+  }, [everyAccountIdsKey, setSnoozedThreads]);
 
-  // Listen for snooze events from main process. In single-account mode we
-  // accept only the active account; in unified mode we accept any account
-  // present in the current view (targetAccountIds). Uses refs so we don't
-  // re-register listeners on every account switch. Ref is updated in a
-  // useEffect (not during render) so concurrent renders + StrictMode don't
-  // leave the ref pointing at a discarded set.
+  // Listen for snooze events from main process.
   //
   // Idempotency note: window.api.snooze.on{Unsnoozed,Snoozed,ManuallyUnsnoozed}
   // are ipcRenderer.on-style additive registrations. The [] deps array means
   // this effect runs once per mount, and the cleanup calls removeAllListeners
   // before re-mount — so we never accumulate duplicates in normal use.
-  const targetAccountIdsRef = useRef<Set<string>>(new Set(targetAccountIds));
-  useEffect(() => {
-    targetAccountIdsRef.current = new Set(targetAccountIds);
-  }, [accountIdsKey, targetAccountIds]);
-  const acceptAccount = (aid: string) => targetAccountIdsRef.current.has(aid);
-
   useEffect(() => {
     window.api.snooze.onUnsnoozed((data: { emails: SnoozedEmail[] }) => {
       for (const email of data.emails) {
-        if (acceptAccount(email.accountId)) {
-          useAppStore.getState().handleThreadUnsnoozed(email.threadId, email.snoozeUntil);
-        }
+        useAppStore.getState().handleThreadUnsnoozed(email.threadId, email.snoozeUntil);
       }
     });
     window.api.snooze.onSnoozed((data: { snoozedEmail: SnoozedEmail }) => {
-      if (acceptAccount(data.snoozedEmail.accountId)) {
-        useAppStore.getState().addSnoozedThread(data.snoozedEmail);
-      }
+      useAppStore.getState().addSnoozedThread(data.snoozedEmail);
     });
-    window.api.snooze.onManuallyUnsnoozed(
-      (data: { threadId: string; accountId: string; snoozeUntil: number }) => {
-        if (acceptAccount(data.accountId)) {
-          useAppStore.getState().handleThreadUnsnoozed(data.threadId, data.snoozeUntil);
-        }
-      },
-    );
+    window.api.snooze.onManuallyUnsnoozed((data: { threadId: string; snoozeUntil: number }) => {
+      useAppStore.getState().handleThreadUnsnoozed(data.threadId, data.snoozeUntil);
+    });
     return () => {
       window.api.snooze.removeAllListeners();
     };
@@ -142,7 +127,18 @@ export function useInboxData(): void {
     };
   }, [accountIdsKey, setArchiveReadyThreads]);
 
-  // Listen for new archive-ready results from background prefetch
+  // Listen for new archive-ready results from background prefetch. In
+  // single-account mode we accept only the active account; in unified mode we
+  // accept any account present in the current view (targetAccountIds). Uses a ref
+  // so we don't re-register the listener on every account switch. Ref is updated
+  // in a useEffect (not during render) so concurrent renders + StrictMode don't
+  // leave the ref pointing at a discarded set.
+  const targetAccountIdsRef = useRef<Set<string>>(new Set(targetAccountIds));
+  useEffect(() => {
+    targetAccountIdsRef.current = new Set(targetAccountIds);
+  }, [accountIdsKey, targetAccountIds]);
+  const acceptAccount = (aid: string) => targetAccountIdsRef.current.has(aid);
+
   useEffect(() => {
     window.api.archiveReady.onResult(
       (data: { threadId: string; accountId: string; isReady: boolean; reason: string }) => {

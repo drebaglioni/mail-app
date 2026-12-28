@@ -2,7 +2,7 @@ import { z } from "zod";
 import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedEmail } from "../../shared/prompt-safety";
 import { stripJsonFences } from "../../shared/strip-json-fences";
 import type { DashboardEmail, LlmProvider } from "../../shared/types";
-import { htmlToPlainText } from "../util/html-to-text";
+import { htmlToPlainText } from "../../shared/html-to-text";
 import { createMessage } from "./llm-router";
 import { isHtml, stripQuotedContent } from "./strip-quoted-content";
 

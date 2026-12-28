@@ -3,6 +3,7 @@ import {
   useAppStore,
   selectAdvanceThreads,
   selectViewMode,
+  selectEveryThread,
   useThreadedEmails,
   type Account,
   type SyncStatus,
@@ -65,6 +66,7 @@ import type {
 } from "../shared/types";
 import type { ScopedAgentEvent, AgentProviderConfig } from "../shared/agent-types";
 import type { EmailThread } from "./store";
+import { answerAgent } from "./agents/answer";
 import { selectSearchThreads } from "./utils/searchResults";
 
 function decodeHtmlEntities(text: string): string {
@@ -501,6 +503,7 @@ function GlobalErrorToast() {
 
 export default function App() {
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [scheduledPanelOpen, setScheduledPanelOpen] = useState(false);
@@ -692,10 +695,12 @@ export default function App() {
       });
   }, [setSplits]);
 
-  // Hydrate split assignments on account switch, for every account in "All Inboxes"
-  const assignmentAccountsKey = (
-    currentAccountId ? [currentAccountId] : accounts.map((a) => a.id).sort()
-  ).join(",");
+  // Hydrate split assignments, also of accounts that aren't on screen, because
+  // agents see every account
+  const assignmentAccountsKey = accounts
+    .map((a) => a.id)
+    .sort()
+    .join(",");
   useEffect(() => {
     let cancelled = false;
     const targetAccountIds = assignmentAccountsKey ? assignmentAccountsKey.split(",") : [];
@@ -853,8 +858,16 @@ export default function App() {
       captureException(err instanceof Error ? err : new Error(String(err)), {
         context: "initializeSync",
       });
+    } finally {
+      setHasLoaded(true);
     }
   }, [setAccounts, setCurrentAccountId, addEmails, setSentEmails]);
+
+  // Not before the mail is here, or an agent would find an empty inbox
+  useEffect(
+    () => (hasLoaded ? window.api.agentAccess.onRequest(answerAgent) : undefined),
+    [hasLoaded],
+  );
 
   // Set up sync event listeners
   useEffect(() => {
@@ -2098,6 +2111,10 @@ function SnoozeOverlay() {
   } = useAppStore();
   const setShowSnoozeMenu = useAppStore((s) => s.setShowSnoozeMenu);
   const { threads: currentThreads } = useThreadedEmails();
+  // Also of accounts that aren't on screen, because an agent can check those
+  const checkedThreads = useAppStore(selectEveryThread).filter((t) =>
+    selectedThreadIds.has(t.threadId),
+  );
   const isNewLook = useAppStore((s) => s.inboxDesign === "new");
   // Read once on opening: by the time a snooze is saved, the thread may have left the list
   const [advanceThreads] = useState(() => {
@@ -2109,7 +2126,7 @@ function SnoozeOverlay() {
   const isBatchSnooze = selectedThreadIds.size > 0;
   // The open email may not be one of the checked ones
   const selectedEmail = isBatchSnooze
-    ? currentThreads.find((t) => selectedThreadIds.has(t.threadId))?.latestEmail
+    ? checkedThreads[0]?.latestEmail
     : emails.find((e) => e.id === selectedEmailId);
 
   // Snoozes belong to the account that owns the thread. currentAccountId is null
@@ -2122,7 +2139,7 @@ function SnoozeOverlay() {
     if (isBatchSnooze) {
       // Batch snooze: snooze all selected threads using the same snoozeUntil time
       const snoozeUntil = snoozedEmail.snoozeUntil;
-      const threadIdsToSnooze = Array.from(selectedThreadIds);
+      const threadIdsToSnooze = checkedThreads.map((t) => t.threadId);
 
       // Close menu and clear selection immediately
       const isOpenOneSnoozed = selectedThreadIds.has(selectedThreadId ?? "");
@@ -2135,7 +2152,7 @@ function SnoozeOverlay() {
       clearSelectedThreads();
 
       // Snooze remaining threads (the first one was already snoozed by SnoozeMenu)
-      const otherThreadIds = threadIdsToSnooze.filter((tid) => tid !== snoozedEmail.threadId);
+      const otherThreads = checkedThreads.filter((t) => t.threadId !== snoozedEmail.threadId);
 
       // Optimistically update snoozed state synchronously so undo can
       // immediately find and remove it (rAF would race with fast undo).
@@ -2148,19 +2165,16 @@ function SnoozeOverlay() {
         newSnoozedMap.set(snoozedEmail.threadId, snoozedEmail);
 
         // Add remaining threads with unique ids and explicit accountId
-        for (const tid of otherThreadIds) {
-          const thread = currentThreads.find((t) => t.threadId === tid);
-          if (thread) {
-            newSnoozedIds.add(tid);
-            newSnoozedMap.set(tid, {
-              id: `snooze-${tid}-${Date.now()}`,
-              emailId: thread.latestEmail.id,
-              threadId: tid,
-              accountId: thread.latestEmail.accountId ?? selectedAccountId,
-              snoozeUntil: snoozedEmail.snoozeUntil,
-              snoozedAt: snoozedEmail.snoozedAt,
-            });
-          }
+        for (const { threadId, latestEmail } of otherThreads) {
+          newSnoozedIds.add(threadId);
+          newSnoozedMap.set(threadId, {
+            id: `snooze-${threadId}-${Date.now()}`,
+            emailId: latestEmail.id,
+            threadId,
+            accountId: latestEmail.accountId ?? selectedAccountId,
+            snoozeUntil: snoozedEmail.snoozeUntil,
+            snoozedAt: snoozedEmail.snoozedAt,
+          });
         }
 
         return { snoozedThreadIds: newSnoozedIds, snoozedThreads: newSnoozedMap };
@@ -2179,14 +2193,10 @@ function SnoozeOverlay() {
       });
 
       // Fire API calls for remaining threads in background
-      for (const tid of otherThreadIds) {
-        const thread = currentThreads.find((t) => t.threadId === tid);
-        if (thread) {
-          const { id, accountId } = thread.latestEmail;
-          window.api.snooze
-            .snooze(id, tid, accountId ?? selectedAccountId, snoozeUntil)
-            .catch((err: unknown) => console.error("Batch snooze failed for thread", tid, err));
-        }
+      for (const { threadId, latestEmail } of otherThreads) {
+        window.api.snooze
+          .snooze(latestEmail.id, threadId, latestEmail.accountId ?? selectedAccountId, snoozeUntil)
+          .catch((err: unknown) => console.error("Batch snooze failed for thread", threadId, err));
       }
     } else {
       // Single thread snooze (original behavior)

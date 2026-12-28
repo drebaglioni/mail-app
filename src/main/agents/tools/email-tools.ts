@@ -2,7 +2,7 @@ import { z } from "zod";
 import { type ToolDefinition, ToolRiskLevel } from "./types";
 import type { DashboardEmail } from "../../../shared/types";
 import { draftBodyToHtml } from "../../../shared/draft-utils";
-import { htmlToPlainText } from "../../util/html-to-text";
+import { htmlToPlainText } from "../../../shared/html-to-text";
 import { describeEmails } from "./describe-emails";
 
 const readEmail: ToolDefinition<{ emailId: string }> = {

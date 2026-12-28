@@ -24,6 +24,7 @@ import {
 } from "../../shared/types";
 import { resetAnalyzer } from "./analysis.ipc";
 import { resetArchiveReadyAnalyzer } from "./archive-ready.ipc";
+import { setAgentAccess } from "../services/agent-access";
 import { setAiProblem } from "../services/ai-problem";
 import { getCodexAuthStatus, testCodexConnection } from "../services/codex-service";
 import {
@@ -432,6 +433,8 @@ export function registerSettingsIpc(): void {
           delete process.env.ANTHROPIC_API_KEY;
         }
       }
+
+      if ("agentAccess" in config) await setAgentAccess(newConfig.agentAccess === true);
 
       // What kept the last one from working says nothing about this one
       if (newConfig.aiProvider !== currentConfig.aiProvider) setAiProblem(null);

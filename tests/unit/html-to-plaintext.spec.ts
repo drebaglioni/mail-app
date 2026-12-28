@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { htmlToPlainText } from "../../src/main/util/html-to-text";
+import { htmlToPlainText } from "../../src/shared/html-to-text";
 
 /**
  * Unit tests for htmlToPlainText — the HTML-to-text converter used when

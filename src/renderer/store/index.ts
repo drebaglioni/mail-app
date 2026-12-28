@@ -46,6 +46,7 @@ export type SettingsTab =
   | "memories"
   | "queue"
   | "agents"
+  | "connections"
   | "analytics"
   | "extensions"
   | "snippets";
@@ -2327,6 +2328,12 @@ export const selectThreadedEmails = createSelector(
       snoozedCount: snoozed.length,
     };
   },
+);
+
+/** Every thread in the inbox or snoozed from it, whichever account is on screen. */
+export const selectEveryThread = createSelector(
+  [(state: AppState) => selectThreadedEmails({ ...state, currentAccountId: null })],
+  ({ chronologicalThreads, snoozed }) => [...chronologicalThreads, ...snoozed],
 );
 
 export function useThreadedEmails() {

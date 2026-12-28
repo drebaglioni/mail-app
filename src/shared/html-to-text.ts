@@ -1,6 +1,6 @@
 /**
- * Pure HTML-to-text helpers used by the agent worker. Kept dependency-free
- * so importing from the utility process doesn't drag in electron/better-sqlite3
+ * Pure HTML-to-text helpers. Kept dependency-free so that importing them from
+ * the agent worker's utility process doesn't drag in electron/better-sqlite3
  * via the db module — @electron-toolkit/utils dereferences `electron.app` at
  * module load time, which is undefined in utility processes.
  */

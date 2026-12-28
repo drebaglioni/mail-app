@@ -4,6 +4,7 @@ import {
   selectInbox,
   selectOpenThread,
   selectSplitFilteredThreads,
+  selectThreadedEmails,
   useAppStore,
   type EmailThread,
 } from "../store";
@@ -87,12 +88,13 @@ function extendSelection(by: 1 | -1): void {
 }
 
 function openNeighborTab(by: 1 | -1): void {
-  const { currentSplitId, snoozedThreadIds } = useAppStore.getState();
-  const { tabs, activeTabId } = selectInbox(useAppStore.getState());
+  const state = useAppStore.getState();
+  const { currentSplitId } = state;
+  const { tabs, activeTabId } = selectInbox(state);
   const ids = [
     INBOX_TAB_ID,
     ...tabs.map(({ split }) => split.id),
-    ...(snoozedThreadIds.size > 0 ? ["__snoozed__"] : []),
+    ...(selectThreadedEmails(state).snoozedCount > 0 ? ["__snoozed__"] : []),
   ];
   const current = currentSplitId === "__snoozed__" ? currentSplitId : activeTabId;
   openTab(ids[(Math.max(ids.indexOf(current), 0) + by + ids.length) % ids.length]);

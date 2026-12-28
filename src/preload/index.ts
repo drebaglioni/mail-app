@@ -56,8 +56,18 @@ const api = {
       cc?: string[],
       bcc?: string[],
       attachments?: unknown[],
+      status?: "pending" | "edited",
     ): Promise<unknown> =>
-      ipcRenderer.invoke("drafts:save", { emailId, body, composeMode, to, cc, bcc, attachments }),
+      ipcRenderer.invoke("drafts:save", {
+        emailId,
+        body,
+        composeMode,
+        to,
+        cc,
+        bcc,
+        attachments,
+        status,
+      }),
     refine: (emailId: string, currentDraft: string, critique: string): Promise<unknown> =>
       ipcRenderer.invoke("drafts:refine", { emailId, currentDraft, critique }),
     rerunAgent: (emailId: string): Promise<unknown> =>
@@ -906,6 +916,26 @@ const api = {
     pickFiles: (): Promise<unknown> => ipcRenderer.invoke("attachments:pick-files"),
     getForForward: (emailId: string, accountId: string): Promise<unknown> =>
       ipcRenderer.invoke("attachments:get-for-forward", { emailId, accountId }),
+  },
+
+  // Agents outside Exo, such as ChatGPT and Claude
+  agentAccess: {
+    getConnections: (): Promise<unknown> => ipcRenderer.invoke("agent-access:get-connections"),
+    connect: (agent: string): Promise<unknown> => ipcRenderer.invoke("agent-access:connect", agent),
+    disconnect: (agent: string): Promise<unknown> =>
+      ipcRenderer.invoke("agent-access:disconnect", agent),
+    onRequest: (answer: (request: unknown) => Promise<unknown>): (() => void) => {
+      const handler = async (
+        _: Electron.IpcRendererEvent,
+        answerChannel: string,
+        request: unknown,
+      ) => ipcRenderer.send(answerChannel, await answer(request));
+      ipcRenderer.on("agent-access:request", handler);
+      ipcRenderer.send("agent-access:ready");
+      return () => {
+        ipcRenderer.removeListener("agent-access:request", handler);
+      };
+    },
   },
 
   // Agent framework

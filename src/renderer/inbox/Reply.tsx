@@ -148,7 +148,7 @@ export function Reply({
   const pageRef = useRef<HTMLDivElement>(null);
   const { endRef, hasSeenAll, showMore } = useSeenAll(pageRef, draft !== null && request === null);
 
-  // Kept when it is left behind, but only if the user changed something in it
+  // Kept when the user is done with it, but only if they changed something in it
   const isFinished = useRef(false);
   const { attachments } = form.getFormState();
   const hasOwnFile = attachments.some(({ path }) => path !== undefined);
@@ -160,6 +160,8 @@ export function Reply({
   const keep = () => {
     const isSame = content === kept.current && !hasNewPeople.current;
     if (isFinished.current || isBlank || isSame) return;
+    kept.current = content;
+    hasNewPeople.current = false;
     onKeep({
       bodyHtml: form.bodyHtml,
       bodyText: form.bodyText,
@@ -208,8 +210,13 @@ export function Reply({
 
   const stopWriting = () => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    if (isBlank) finish(draft ? onDiscard : onClose);
-    else setIsWriting(false);
+    if (isBlank) {
+      finish(draft ? onDiscard : onClose);
+      return;
+    }
+    // Now, so that an agent can tell this from a reply it may replace
+    keep();
+    setIsWriting(false);
   };
 
   const replaceText = (html: string, text: string) => {

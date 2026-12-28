@@ -52,6 +52,7 @@ All IPC is `ipcMain.handle` / `ipcRenderer.invoke` (request-response). The chann
 | `settings:*` | `settings.ipc.ts` | Config, prompts, EA settings, agent config, LLM usage |
 | `settings:ai-problem` | `ai-problem.ipc.ts` | Why AI can't answer at the moment. Background work waits until it can |
 | `agent:*` | `agent.ipc.ts` | Agent chat, task management |
+| `agent-access:*` | `agent-access.ipc.ts` | Agents outside Exo: connecting them, and the window's answers to them |
 | `extensions:*` | `extensions.ipc.ts` | Extension panels, enrichments |
 | `prefetch:*` | `prefetch.ipc.ts` | Background prefetch status, manual triggers |
 | `compose:*` | `compose.ipc.ts` | Compose window, local drafts |
@@ -95,6 +96,12 @@ All IPC is `ipcMain.handle` / `ipcRenderer.invoke` (request-response). The chann
 3. Agent has access to MCP tools: email search, draft creation, calendar lookup
 4. All tool calls go through `PermissionGate` and are logged to `agent_audit_log`
 5. Conversation state mirrored in `agent_conversation_mirror` table
+
+### Agents Outside Exo
+1. Settings → Agents adds Exo to the settings of ChatGPT/Codex or Claude/Claude Code (`agent-connections.ts`)
+2. Those start `agent-bridge.ts`, an MCP server over stdio. It holds no mail: every request goes on to the open app, through a socket in the data folder (`agent-access.ts`) that is only there while the user lets agents in
+3. The window does the work (`src/renderer/agents/`) by the same means the user has, so agents get what is on screen, and what they change shows up at once with an Undo
+4. `src/shared/agent-tools.ts` lists all they can do. Nothing in it sends, archives or deletes, and it should stay that way: agents read emails from strangers, who can hide instructions in them. `show_in_exo` opens or selects emails for the user to do the rest
 
 ## Database
 

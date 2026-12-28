@@ -507,6 +507,9 @@ export const ConfigSchema = z.object({
   mcpServers: z.record(z.string(), McpServerConfigSchema).optional(),
   cliTools: z.array(CliToolConfigSchema).optional(),
   extraPathDirs: z.array(z.string()).optional(),
+  // Whether agents outside Exo, such as ChatGPT and Claude, can use it. Off
+  // until the user turns it on.
+  agentAccess: z.boolean().optional(),
   // Defaults intentionally not declared here: ConfigSchema is only used for
   // type inference + validation. Runtime defaults are applied in getConfig()
   // because they depend on configVersion (legacy installs opt out, fresh

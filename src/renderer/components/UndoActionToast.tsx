@@ -1,5 +1,6 @@
 import { useEffect, useRef, useCallback } from "react";
 import { useBeforeClosing } from "../hooks/useBeforeClosing";
+import { undoSnooze } from "../inbox/actions";
 import { useAppStore, type UndoActionItem } from "../store";
 
 // Map of item ID -> cancel function for keyboard shortcut access
@@ -264,19 +265,11 @@ function UndoActionToastItem({ item }: { item: UndoActionItem }) {
       }
 
       case "snooze": {
-        // Undo snooze: call unsnooze API and remove from snoozed state
-        if (item.snoozedThreadIds) {
-          const store = useAppStore.getState();
-          for (const threadId of item.snoozedThreadIds) {
-            // A batch from "All Inboxes" can span accounts, so use each thread's own.
-            const accountId = store.snoozedThreads.get(threadId)?.accountId ?? item.accountId;
-            store.removeSnoozedThread(threadId);
-            api()
-              .snooze.unsnooze(threadId, accountId)
-              .catch((err: unknown) => {
-                console.error("Failed to unsnooze:", err);
-              });
-          }
+        const { snoozedThreads } = useAppStore.getState();
+        for (const threadId of item.snoozedThreadIds ?? []) {
+          // A batch from "All Inboxes" can span accounts, so use each thread's own.
+          const accountId = snoozedThreads.get(threadId)?.accountId ?? item.accountId;
+          void undoSnooze(threadId, accountId);
         }
         break;
       }

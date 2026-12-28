@@ -33,6 +33,7 @@ function rowsToEvents(rows: CalendarEventRow[]) {
     status: r.status,
     location: r.location,
     htmlLink: r.htmlLink,
+    isFree: r.isFree,
   }));
 }
 

@@ -10,28 +10,38 @@ function accountIds(): string[] {
   return currentAccountId ? [currentAccountId] : accounts.map(({ id }) => id);
 }
 
-let latest = "";
-
-/**
- * Finds mail on this computer. What the last search found stays on screen until
- * this one is done, so the list doesn't blink at every letter.
- */
-export async function searchHere(query: string): Promise<void> {
-  latest = query;
+/** Finds mail on this computer. */
+export async function findHere(
+  query: string,
+  accountIds: string[],
+  most: number,
+): Promise<DashboardEmail[]> {
   const found = await Promise.all(
-    accountIds().map(async (id) => {
+    accountIds.map(async (id) => {
       const response: IpcResponse<DashboardEmail[]> = await window.api.emails.search(
         query,
         id,
-        MOST,
+        most,
       );
       return response.success ? response.data : [];
     }),
   );
+  return mergeUniqueById(found);
+}
+
+let latest = "";
+
+/**
+ * Shows the mail on this computer. What the last search found stays on screen
+ * until this one is done, so the list doesn't blink at every letter.
+ */
+export async function searchHere(query: string): Promise<void> {
+  latest = query;
+  const found = await findHere(query, accountIds(), MOST);
   if (latest !== query) return;
   useAppStore.setState({
     activeSearchQuery: query,
-    activeSearchResults: mergeUniqueById(found),
+    activeSearchResults: found,
     remoteSearchResults: [],
     remoteSearchStatus: "idle",
     remoteSearchError: null,

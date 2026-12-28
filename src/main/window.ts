@@ -124,3 +124,12 @@ export function createWindow(): BrowserWindow {
 export function getMainWindow(): BrowserWindow | null {
   return mainWindow;
 }
+
+/** Puts Exo in front of whatever the user has open. */
+export function bringForward(): void {
+  if (isTestMode || !mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  // Showing the window alone leaves it behind the other app on a Mac
+  app.focus({ steal: true });
+}

@@ -47,6 +47,7 @@ export function registerDraftsIpc(): void {
         cc,
         bcc,
         attachments,
+        status = "edited",
       }: {
         emailId: string;
         body: string;
@@ -55,6 +56,8 @@ export function registerDraftsIpc(): void {
         cc?: string[];
         bcc?: string[];
         attachments?: ComposeAttachmentItem[];
+        /** "pending" for one the user hasn't written in. */
+        status?: "pending" | "edited";
       },
     ): Promise<IpcResponse<void>> => {
       if (useFakeData) {
@@ -64,7 +67,7 @@ export function registerDraftsIpc(): void {
 
       try {
         if (body || attachments?.length) {
-          saveDraftAndSync(emailId, body, "edited", cc, bcc, composeMode, to, attachments);
+          saveDraftAndSync(emailId, body, status, cc, bcc, composeMode, to, attachments);
         } else {
           // Extract Gmail draft ID synchronously before deleting local record
           const email = getEmail(emailId);

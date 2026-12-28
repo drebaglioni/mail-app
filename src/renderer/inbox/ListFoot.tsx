@@ -1,4 +1,4 @@
-import { isPlainList, selectInbox, useAppStore } from "../store";
+import { isPlainList, selectInbox, selectThreadedEmails, useAppStore } from "../store";
 import { openTab, removeTab } from "./actions";
 import { MenuItem, WordMenu } from "./Menu";
 import { openPage } from "./page";
@@ -55,7 +55,7 @@ export function ListFoot({
   onCheckMail: () => void;
   onSwitchAccount: (accountId: string | null) => void;
 }) {
-  const snoozedCount = useAppStore((s) => s.snoozedThreadIds.size);
+  const { snoozedCount } = useAppStore(selectThreadedEmails);
   const { openSearch, openCompose, setShowSettings } = useAppStore.getState();
 
   return (

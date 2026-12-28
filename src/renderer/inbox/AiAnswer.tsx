@@ -48,7 +48,7 @@ export function AiAnswer({
       {problem && (
         <p role="alert">
           {problem.message === "AGENT_AUTH_REQUIRED"
-            ? "Not signed in. Sign in under Settings, Agents."
+            ? "Not signed in. Sign in under Settings, AI."
             : problem.message}{" "}
           <button onClick={onRetry}>Retry</button>
         </p>

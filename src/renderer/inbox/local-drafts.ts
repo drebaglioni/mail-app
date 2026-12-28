@@ -6,24 +6,28 @@ type DraftContent = Pick<
   "to" | "cc" | "bcc" | "subject" | "bodyHtml" | "bodyText" | "attachments"
 >;
 
-/** Saves over the draft it came from, or as a new one. */
+/** Saves over the draft it came from, or as a new one, which it returns. */
 export async function keepLocalDraft(
   id: string | undefined,
   accountId: string,
   draft: DraftContent,
-): Promise<void> {
+): Promise<LocalDraft | undefined> {
   const { addLocalDraft, updateLocalDraft, setError } = useAppStore.getState();
   if (id) {
     updateLocalDraft(id, { ...draft, updatedAt: Date.now() });
     await window.api.compose.updateLocalDraft(id, draft);
-    return;
+    return undefined;
   }
   const saved: IpcResponse<LocalDraft> = await window.api.compose.saveLocalDraft({
     accountId,
     ...draft,
   });
-  if (saved.success) addLocalDraft(saved.data);
-  else setError(`Couldn’t save the draft: ${saved.error}`);
+  if (!saved.success) {
+    setError(`Couldn’t save the draft: ${saved.error}`);
+    return undefined;
+  }
+  addLocalDraft(saved.data);
+  return saved.data;
 }
 
 export function deleteLocalDraft(id: string | undefined): void {

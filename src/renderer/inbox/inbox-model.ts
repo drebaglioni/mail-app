@@ -1,5 +1,11 @@
 import type { EmailThread } from "../store";
-import { INBOX_TAB_ID, type AutomatedCategory, type InboxSplit } from "../../shared/types";
+import {
+  HEURISTIC_ANALYSIS_REASON,
+  INBOX_TAB_ID,
+  type AutomatedCategory,
+  type InboxSplit,
+} from "../../shared/types";
+import { decodeHtmlEntities } from "../utils/decode-html-entities";
 import { threadMatchesSplit } from "../utils/split-conditions";
 import { pickKeyEmails, type KeyLabel } from "./key-email";
 
@@ -41,6 +47,13 @@ const WEEK_MS = 7 * 86_400_000;
 /** Whether someone is waiting on the user. The one question the inbox is built on. */
 export function threadNeedsYou(thread: EmailThread): boolean {
   return thread.analysis?.needsReply === true && !thread.userReplied;
+}
+
+/** What the sender wants. Until Exo has worked it out, the closest thing there is. */
+export function wantsOf({ analysis, latestReceivedEmail, subject }: EmailThread): string {
+  if (analysis?.wants) return analysis.wants;
+  if (analysis?.reason && analysis.reason !== HEURISTIC_ANALYSIS_REASON) return analysis.reason;
+  return decodeHtmlEntities(latestReceivedEmail.snippet ?? subject);
 }
 
 /** The sentence in the thread's last email that says what is wanted, if one does. */

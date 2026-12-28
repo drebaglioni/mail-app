@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { INBOX_TAB_ID } from "../../shared/types";
-import { isPlainList, selectInbox, useAppStore } from "../store";
+import { isPlainList, selectInbox, selectThreadedEmails, useAppStore } from "../store";
 import { openTab } from "./actions";
 import { openPage } from "./page";
 
@@ -8,7 +8,7 @@ import { openPage } from "./page";
 export function TabBar() {
   const inbox = useAppStore(selectInbox);
   const splitId = useAppStore((s) => s.currentSplitId);
-  const snoozedCount = useAppStore((s) => s.snoozedThreadIds.size);
+  const { snoozedCount } = useAppStore(selectThreadedEmails);
   const activeId = splitId && isPlainList(splitId) ? splitId : inbox.activeTabId;
 
   const tabsRef = useRef<HTMLDivElement>(null);

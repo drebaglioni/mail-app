@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { AgentApp, AgentConnections, AgentSetup } from "../../shared/agent-tools";
 import {
   DEFAULT_AGENT_DRAFTER_PROMPT,
   DEFAULT_ANALYSIS_PROMPT,
@@ -9,6 +10,7 @@ import {
   type Config,
   type EAConfig,
   type InboxDesign,
+  type IpcResponse,
   type ModelConfig,
   type ModelTier,
 } from "../../shared/types";
@@ -340,6 +342,84 @@ export function AiSettings() {
             />
           ))}
         </>
+      )}
+    </>
+  );
+}
+
+const AGENTS = [
+  { id: "chatgpt", name: "ChatGPT", other: "Codex" },
+  { id: "claude", name: "Claude", other: "Claude Code" },
+] as const satisfies ReadonlyArray<{ id: AgentApp; name: string; other: string }>;
+
+/** Which agents outside Exo can work in it. */
+export function AgentSettings() {
+  const { settings, save } = useSettings();
+  const queryClient = useQueryClient();
+  const isOpen = settings?.agentAccess ?? false;
+  const { data: connections } = useQuery({
+    queryKey: ["agent-connections"],
+    enabled: isOpen,
+    queryFn: (): Promise<AgentConnections> => window.api.agentAccess.getConnections(),
+  });
+  const change = useMutation({
+    mutationFn: async ({ id, isConnected }: { id: AgentApp; isConnected: boolean }) => {
+      const { connect, disconnect } = window.api.agentAccess;
+      const result: IpcResponse<AgentConnections> = await (isConnected ? disconnect : connect)(id);
+      if (!result.success) throw new Error(result.error);
+      queryClient.setQueryData(["agent-connections"], result.data);
+    },
+  });
+  const copy = useMutation({
+    mutationFn: (setup: AgentSetup) =>
+      navigator.clipboard.writeText(JSON.stringify({ mcpServers: { exo: setup } }, null, 2)),
+  });
+  if (!settings) return null;
+
+  return (
+    <>
+      <OnOff
+        name="Access"
+        about="Agents can read your mail and calendar, write drafts, snooze and move emails. Only you can send, archive or delete. What an agent reads goes to the company that makes it."
+        value={isOpen}
+        onChange={(agentAccess) => void save({ agentAccess })}
+      />
+      {isOpen &&
+        connections &&
+        AGENTS.map(({ id, name, other }) => {
+          const isConnected = connections.isConnected[id];
+          const isLast = change.variables?.id === id;
+          return (
+            <Setting
+              key={id}
+              name={name}
+              about={
+                (isLast && change.error?.message) ||
+                (isLast && change.isSuccess && isConnected
+                  ? `Restart ${name}, then ask it what needs you in Exo.`
+                  : `Includes ${other}.`)
+              }
+            >
+              <div className="inbox-options">
+                {isConnected && <span>Connected</span>}
+                <button
+                  disabled={change.isPending}
+                  onClick={() => change.mutate({ id, isConnected })}
+                >
+                  {isConnected ? "Disconnect" : "Connect"}
+                </button>
+              </div>
+            </Setting>
+          );
+        })}
+      {isOpen && connections && (
+        <Setting name="Other agents" about="Paste it into the agent’s settings.">
+          <div className="inbox-options">
+            <button onClick={() => copy.mutate(connections.setup)}>
+              {copy.isSuccess ? "Copied" : "Copy setup"}
+            </button>
+          </div>
+        </Setting>
       )}
     </>
   );

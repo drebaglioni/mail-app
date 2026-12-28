@@ -93,19 +93,16 @@ test.describe("draftBodyToHtml", () => {
   });
 
   test("escapes literal & in plain text to prevent HTML injection", () => {
-    // Note: The function strips ALL HTML tags first (including things that look
-    // like tags, e.g. "< b >"), then escapes &. So `<` and `>` that form a
-    // tag-like pattern get stripped. Only & survives for escaping.
     const result = draftBodyToHtml("Tom & Jerry");
     expect(result).toBe("<p>Tom &amp; Jerry</p>");
   });
 
-  test("strips tag-like content from plain text (by design)", () => {
-    // This is intentional: Claude's output is treated as plain text, so
-    // any angle-bracket content is stripped as a stray HTML tag.
-    const result = draftBodyToHtml("if a < b && b > c");
-    // The `< b && b >` portion is removed by the tag stripper
-    expect(result).toBe("<p>if a  c</p>");
+  test("keeps angle brackets that aren't HTML tags", () => {
+    expect(draftBodyToHtml("if a < b && b > c")).toBe("<p>if a &lt; b &amp;&amp; b &gt; c</p>");
+    expect(draftBodyToHtml("Dana <dana@example.com>")).toBe("<p>Dana &lt;dana@example.com&gt;</p>");
+    expect(draftBodyToHtml("See <https://example.com/a>")).toBe(
+      "<p>See &lt;https://example.com/a&gt;</p>",
+    );
   });
 
   test("decodes &amp; then re-encodes it", () => {

@@ -58,6 +58,7 @@ https://github.com/user-attachments/assets/1e5d1e33-c46d-4519-aae5-e00aed8dda6b
 - **Agent tools** — the agent can read emails, read/update drafts, search Gmail, and forward messages
 - **Per-email agent tasks** — each email can have its own running agent task, visible in the sidebar
 - **Follow-up conversations** — continue talking to the agent about a specific email across multiple turns
+- **Your own agents** — ChatGPT, Codex, Claude and Claude Code can read your mail in Exo, write replies for you to check, snooze and file. Only you can send, archive or delete. Turn it on under Settings → Agents
 - **Agent-to-agent communication** — Exo's built-in Claude agent can delegate to external agents you bring. Register a third-party agent (like [OpenClaw](https://openclaw.com)) or one internal to your company, and the Exo agent will automatically call out to it when it needs domain-specific information. For example, if you register your company's internal knowledge agent, the Exo agent can ask it "what's the status of the Acme deal?" while drafting a reply, without you having to switch tools
 
 

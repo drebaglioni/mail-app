@@ -31,6 +31,7 @@ import { OnOff, Setting, useSettings } from "../inbox/Setting";
 import {
   AccountSettings,
   ActivitySettings,
+  AgentSettings,
   AiSettings,
   AssistantSettings,
   GeneralSettings,
@@ -85,6 +86,7 @@ const NEW_LOOK_SECTIONS: ReadonlyArray<
     { id: "prompts", name: "Instructions", about: "What the AI is told" },
     { id: "memories", name: "Memories", about: "What the AI has learned" },
     { id: "queue", name: "Activity", about: "What the AI is working on" },
+    { id: "connections", name: "Agents", about: "Let ChatGPT or Claude work in Exo" },
   ],
   [
     { id: "signatures", name: "Signatures", about: "Under your emails" },
@@ -1061,6 +1063,7 @@ export function SettingsPanel({ onClose, onSignIn, initialTab }: SettingsPanelPr
         )}
         {activeTab === "assistant" && isNewLook && <AssistantSettings />}
         {activeTab === "queue" && isNewLook && <ActivitySettings />}
+        {activeTab === "connections" && <AgentSettings />}
         {activeTab === "analytics" && isNewLook && <UsageSettings onShare={shareUsage} />}
 
         {activeTab === "general" && !isNewLook && (

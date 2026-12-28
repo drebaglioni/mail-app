@@ -8,8 +8,8 @@ export function draftBodyToHtml(body: string): string {
   let text = body
     .replace(/<(b|strong)>(.*?)<\/\1>/gi, "**$2**")
     .replace(/<(i|em)>(.*?)<\/\1>/gi, "*$2*");
-  // Strip any remaining HTML tags
-  text = text.replace(/<[^>]+>/g, "");
+  // Strip any remaining HTML tags, but not every "<", as in "a < b" or "<dana@example.com>"
+  text = text.replace(/<!--.*?-->|<\/?[a-z][a-z\d-]*(?:\s[^<>]*)?\/?>/gis, "");
   // Decode HTML entities left over from stripped HTML before re-escaping
   text = text
     .replace(/&#39;/g, "'")

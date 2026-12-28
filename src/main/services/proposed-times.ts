@@ -1,7 +1,7 @@
 import * as chrono from "chrono-node";
 import type { ProposedTime } from "../../shared/types";
 import type { CalendarEventRow } from "../db";
-import { htmlToPlainText } from "../util/html-to-text";
+import { htmlToPlainText } from "../../shared/html-to-text";
 import { stripQuotedContent } from "./strip-quoted-content";
 
 type Slot = { text: string; start: Date; end: Date | null; isElsewhere: boolean };

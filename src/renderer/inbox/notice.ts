@@ -8,6 +8,8 @@ export type Notice = {
   /** Runs once the user can no longer undo. */
   commit?: () => void;
   extra?: { label: string; run: () => void };
+  /** Stays until the user is back in Exo, for what they didn't do themselves. */
+  waitsForUser?: boolean;
 };
 
 type NoticeState = {
@@ -20,23 +22,29 @@ type NoticeState = {
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 /** The one message about what just happened, with a way to take it back. */
-export const useNotice = create<NoticeState>((set, get) => ({
-  notice: null,
-  showNotice: (notice) => {
-    get().settleNotice();
-    set({ notice: { ...notice, shownAt: Date.now() } });
+export const useNotice = create<NoticeState>((set, get) => {
+  const startTimer = () => {
     timer = setTimeout(get().settleNotice, NOTICE_MS);
-  },
-  undoNotice: () => {
+  };
+  const takeAway = () => {
     clearTimeout(timer);
+    window.removeEventListener("focus", startTimer);
     const { notice } = get();
     set({ notice: null });
-    notice?.undo();
-  },
-  settleNotice: () => {
-    clearTimeout(timer);
-    const { notice } = get();
-    set({ notice: null });
-    notice?.commit?.();
-  },
-}));
+    return notice;
+  };
+  return {
+    notice: null,
+    showNotice: (notice) => {
+      get().settleNotice();
+      set({ notice: { ...notice, shownAt: Date.now() } });
+      if (notice.waitsForUser && !document.hasFocus()) {
+        window.addEventListener("focus", startTimer, { once: true });
+      } else {
+        startTimer();
+      }
+    },
+    undoNotice: () => takeAway()?.undo(),
+    settleNotice: () => takeAway()?.commit?.(),
+  };
+});

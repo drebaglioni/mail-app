@@ -38,6 +38,7 @@ import { registerScheduledSendIpc } from "./ipc/scheduled-send.ipc";
 import { registerCalendarIpc } from "./ipc/calendar.ipc";
 import { registerAttachmentsIpc } from "./ipc/attachments.ipc";
 import { registerAgentIpc } from "./ipc/agent.ipc";
+import { registerAgentAccessIpc } from "./ipc/agent-access.ipc";
 import { registerUpdatesIpc } from "./ipc/updates.ipc";
 import { serveEmailImages } from "./services/email-images";
 import { registerOnboardingIpc } from "./ipc/onboarding.ipc";
@@ -493,6 +494,7 @@ app.whenReady().then(async () => {
   registerCalendarIpc();
   registerAttachmentsIpc();
   registerAgentIpc();
+  registerAgentAccessIpc();
   registerUpdatesIpc();
   registerOnboardingIpc();
   registerFindIpc();

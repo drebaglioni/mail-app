@@ -2,24 +2,29 @@ import { resolve } from 'path'
 import { defineConfig } from 'vite'
 
 /**
- * Separate build config for the agent-worker utility process.
+ * Separate build config for the programs that run outside the app's own process.
  *
- * The agent-worker runs in an Electron utility process and must be
- * a standalone CJS file — it can't be merged into the main bundle
- * because rollup would fold shared modules between entry points.
+ * - agent-worker runs in an Electron utility process and must be a standalone
+ *   CJS file — it can't be merged into the main bundle because rollup would fold
+ *   shared modules between entry points.
+ * - agent-bridge is started by other apps. Their settings hold its path, so its
+ *   name and place can't change.
  *
  * Build order:
  *   1. electron-vite builds main/preload/renderer into out/
- *   2. This config builds agent-worker.js into out/worker and clears stale chunks
+ *   2. This config builds both into out/worker and clears stale chunks
  */
 export default defineConfig({
   build: {
     outDir: 'out/worker',
     emptyOutDir: true,
     lib: {
-      entry: resolve(__dirname, 'src/main/agents/agent-worker.ts'),
+      entry: {
+        'agent-worker': resolve(__dirname, 'src/main/agents/agent-worker.ts'),
+        'agent-bridge': resolve(__dirname, 'src/main/agents/agent-bridge.ts'),
+      },
       formats: ['cjs'],
-      fileName: () => 'agent-worker.cjs',
+      fileName: (_format, name) => `${name}.cjs`,
     },
     rollupOptions: {
       external: [
