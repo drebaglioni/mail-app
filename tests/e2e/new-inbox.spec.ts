@@ -68,7 +68,8 @@ test.describe("New inbox", () => {
 
   test("opens on the most pressing person, with their request highlighted", async () => {
     await expect(openName()).toHaveText("Nicolas Dessaigne");
-    await expect(openRow()).toContainText("Today");
+    // Sent six hours ago and due by the end of that day, which can be yesterday
+    await expect(openRow()).toContainText(/Today|Overdue/);
     await expect(openRow()).toContainText("Send copy, release notes, webinar date");
     await expect(mark()).toContainText("Can you respond by EOD?");
     await expectOneTypeface();
