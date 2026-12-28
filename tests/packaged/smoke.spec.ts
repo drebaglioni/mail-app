@@ -10,8 +10,8 @@
  *   - electron-builder packaging quirks
  *
  * Requires the binary path in EXO_PACKAGED_BINARY. CI sets this to
- * dist/linux-unpacked/exo after `npm run pack`. Locally on macOS,
- * use: `npm run pack && EXO_PACKAGED_BINARY="dist/mac-arm64/Exo.app/Contents/MacOS/Exo" \
+ * release/linux-unpacked/exo after `npm run pack`. Locally on macOS,
+ * use: `npm run pack && EXO_PACKAGED_BINARY="release/mac-arm64/Exo.app/Contents/MacOS/Exo" \
  *   npx playwright test --project=packaged`.
  */
 import {
@@ -29,9 +29,9 @@ test.beforeAll(() => {
   if (!BINARY) {
     test.skip(true, "EXO_PACKAGED_BINARY not set — skipping packaged smoke");
   }
+  // Not skipped: whoever names a binary counts on it being tested
   if (!existsSync(BINARY)) {
-    test.skip(
-      true,
+    throw new Error(
       `EXO_PACKAGED_BINARY does not exist at ${BINARY} — did you run 'npm run pack'?`,
     );
   }

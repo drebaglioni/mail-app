@@ -120,10 +120,10 @@ Catches PATH / native-module / asar bugs that dev never sees.
 npm run build
 npm run pack
 # On macOS:
-EXO_PACKAGED_BINARY="dist/mac-arm64/Exo.app/Contents/MacOS/Exo" \
+EXO_PACKAGED_BINARY="release/mac-arm64/Exo.app/Contents/MacOS/Exo" \
   npx playwright test --project=packaged
 # On Linux (also what CI does):
-EXO_PACKAGED_BINARY="dist/linux-unpacked/exo" \
+EXO_PACKAGED_BINARY="release/linux-unpacked/exo" \
   npx playwright test --project=packaged
 ```
 

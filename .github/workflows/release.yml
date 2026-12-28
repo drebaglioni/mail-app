@@ -93,6 +93,13 @@ jobs:
           npx electron-builder --publish never
         timeout-minutes: 10
 
+      # Nothing is published unless the app that was just built opens and works
+      - name: Smoke test packaged app
+        env:
+          EXO_PACKAGED_BINARY: release/mac-arm64/Exo.app/Contents/MacOS/Exo
+        run: npx playwright test --project=packaged
+        timeout-minutes: 5
+
       - name: Submit for notarization (no wait)
         if: env.HAS_NOTARIZATION_SECRETS == 'true'
         id: notarize-submit
