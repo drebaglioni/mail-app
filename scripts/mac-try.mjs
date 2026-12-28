@@ -114,8 +114,9 @@ await part("look", async () => {
   await app.close();
 });
 
-await part("update from inside the app", async () => {
-  sh(`rm -rf /tmp/self; mkdir /tmp/self; ditto ${built} /tmp/self/Exo.app`);
+const pressDownload = async (name, from, patch) => {
+  sh(`rm -rf /tmp/self; mkdir /tmp/self; ditto "${from}" /tmp/self/Exo.app; xattr -cr /tmp/self/Exo.app`);
+  if (patch) say("patch:", sh(patch, 120_000));
   const app = await _electron.launch({
     executablePath: "/tmp/self/Exo.app/Contents/MacOS/Exo",
     env: { ...process.env, EXO_DEMO_MODE: "true", TEST_WORKER_INDEX: "8" },
@@ -144,9 +145,9 @@ await part("update from inside the app", async () => {
   });
   for (const line of story) say(line);
   await page.screenshot({ path: "/tmp/page.png" });
-  picture("after-download", "/tmp/page.png");
+  picture(`${name}-page`, "/tmp/page.png");
   await wait(5000);
-  screen("after-download-screen");
+  screen(`${name}-screen`);
   say("browser:", sh("pgrep -l Safari || true"));
   let isGone = false;
   app.process().on("exit", () => (isGone = true));
@@ -155,6 +156,17 @@ await part("update from inside the app", async () => {
   say("restart to update: the app has", isGone ? "quit" : "NOT quit");
   say("version on disk:", sh("defaults read /tmp/self/Exo.app/Contents/Info CFBundleShortVersionString"));
   if (!isGone) await app.close().catch(() => {});
+};
+await part("Download in this version", () => pressDownload("download-new", built));
+
+await part("Download in the real 0.15.4", async () => {
+  const url = "https://github.com/drebaglioni/mail-app/releases/download/v0.15.4/exo-0.15.4-arm64-mac.dmg";
+  say(sh(`curl -sSL -o /tmp/old.dmg ${url} && ls -l /tmp/old.dmg`, 180_000));
+  sh("hdiutil attach -nobrowse -mountpoint /tmp/old /tmp/old.dmg", 120_000);
+  // Says it is 0.15.3, so that it finds 0.15.4 as an update
+  const asar = "/tmp/self/Exo.app/Contents/Resources/app.asar";
+  const patch = `perl -pi -e 's/"version": "0\\.15\\.4"/"version": "0.15.3"/' ${asar} && grep -a -c '"version": "0.15.3"' ${asar}`;
+  await pressDownload("download-old", "/tmp/old/Exo.app", patch);
 });
 
 await part("what macOS says the first time", async () => {
@@ -193,9 +205,6 @@ await part("what macOS says the first time", async () => {
 });
 
 await part("from the real 0.15.4 to this one", async () => {
-  const url = "https://github.com/drebaglioni/mail-app/releases/download/v0.15.4/exo-0.15.4-arm64-mac.dmg";
-  say(sh(`curl -sSL -o /tmp/old.dmg ${url} && ls -l /tmp/old.dmg`, 180_000));
-  sh("hdiutil attach -nobrowse -mountpoint /tmp/old /tmp/old.dmg", 120_000);
   install("/tmp/old/Exo.app");
   sh(`xattr -cr ${APP}`);
   open("--env EXO_DEMO_MODE=true");
