@@ -89,6 +89,8 @@ await part("look", async () => {
   const id = await app.evaluate(({ app, BrowserWindow }) => {
     const window = BrowserWindow.getAllWindows()[0];
     window.setBounds({ x: 40, y: 40, width: 1440, height: 860 });
+    // Sample mail stays hidden on purpose, so that tests don't get in the way
+    window.show();
     app.focus({ steal: true });
     window.focus();
     return window.getMediaSourceId().split(":")[1];
@@ -112,6 +114,27 @@ await part("look", async () => {
   sh(`rm -f /tmp/w.png; screencapture -x -o -l ${id} /tmp/w.png`);
   if (fs.existsSync("/tmp/w.png")) picture("window-settings", "/tmp/w.png");
   await app.close();
+});
+
+await part("close the window, open it from the Dock, quit", async () => {
+  const app = await _electron.launch({
+    executablePath: `${built}/Contents/MacOS/Exo`,
+    env: { ...process.env, EXO_DEMO_MODE: "true", TEST_WORKER_INDEX: "9" },
+  });
+  const page = await app.firstWindow();
+  await page.locator(".inbox-row").first().waitFor({ timeout: 20_000 });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  await wait(1500);
+  const next = app.waitForEvent("window", { timeout: 15_000 });
+  say("open:", sh(`open ${built}`));
+  const again = await next;
+  await again.locator(".inbox-row").first().waitFor({ timeout: 20_000 });
+  say("opened again, rows:", await again.locator(".inbox-row").count());
+  const start = Date.now();
+  const gone = new Promise((resolve) => app.process().on("exit", resolve));
+  await app.evaluate(({ app }) => app.quit()).catch(() => {});
+  await Promise.race([gone, wait(15_000)]);
+  say("quit took", Date.now() - start, "ms");
 });
 
 const pressDownload = async (name, from, patch) => {
