@@ -3,7 +3,7 @@
  * app, through the same program that those start.
  */
 import { test, expect, type ElectronApplication, type Page } from "@playwright/test";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { mkdirSync, readFileSync, writeFileSync } from "fs";
 import { dirname, join } from "path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -21,9 +21,9 @@ declare const window: {
 
 /** Keeps a connection the way `codex mcp add`, `get` and `remove` do. */
 const CODEX = `#!${process.execPath}
-const { existsSync, readFileSync, rmSync, writeFileSync } = require("fs");
-const [, action, name, ...rest] = process.argv.slice(2);
-const saved = __filename + "-" + name;
+import { existsSync, readFileSync, rmSync, writeFileSync } from "fs";
+const [, program, , action, name, ...rest] = process.argv;
+const saved = program + "-" + name;
 if (action === "add") {
   const [command, ...args] = rest.slice(rest.indexOf("--") + 1);
   writeFileSync(saved, JSON.stringify({ name, transport: { command, args } }));
@@ -70,16 +70,19 @@ test.describe("Agents outside Exo", () => {
 
     // Connecting changes the settings of other programs, so here they are stand-ins
     const home = testInfo.outputPath("home");
+    const codex = testInfo.outputPath("programs", "codex");
     claudeSettings = join(home, "Claude", "claude_desktop_config.json");
-    mkdirSync(dirname(claudeSettings), { recursive: true });
+    for (const file of [claudeSettings, codex]) mkdirSync(dirname(file), { recursive: true });
     writeFileSync(claudeSettings, JSON.stringify(CLAUDE_SETTINGS));
-    writeFileSync(join(home, "codex"), CODEX);
-    chmodSync(join(home, "codex"), 0o755);
-    await app.evaluate(({ app: exo }, folder) => {
-      exo.setPath("appData", folder);
-      process.env.HOME = folder;
-      process.env.PATH = folder;
-    }, home);
+    writeFileSync(codex, CODEX, { mode: 0o755 });
+    await app.evaluate(
+      ({ app: exo }, folders) => {
+        exo.setPath("appData", folders.home);
+        process.env.HOME = folders.home;
+        process.env.PATH = folders.programs;
+      },
+      { home, programs: dirname(codex) },
+    );
 
     const { setup } = await page.evaluate(() => window.api.agentAccess.getConnections());
     agent = new Client({ name: "claude-ai", version: "1.0.0" });
@@ -223,7 +226,7 @@ test.describe("Agents outside Exo", () => {
       document.hasFocus = () => false;
     });
     const answer = await ask("show_in_exo", { ids: ["demo-007", "demo-html-email"] });
-    expect(answer).toEqual({ isError: false, text: "It is on their screen now." });
+    expect(answer).toEqual({ isError: false, text: "It is open in Exo's window now." });
     const selected = page.getByRole("region", { name: "Selected emails" });
     await expect(selected).toContainText("2 selected");
     await expect(selected).toContainText("Tech Weekly");

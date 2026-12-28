@@ -132,6 +132,11 @@ export function getMainWindow(): BrowserWindow | null {
  */
 export function bringForward(): void {
   if (isTestMode || !mainWindow || mainWindow.isDestroyed()) return;
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.showInactive();
+  if (mainWindow.isMinimized()) {
+    // Sooner than this, macOS leaves it behind the other app
+    mainWindow.once("restore", () => mainWindow?.showInactive());
+    mainWindow.restore();
+  } else {
+    mainWindow.showInactive();
+  }
 }

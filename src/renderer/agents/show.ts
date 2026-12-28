@@ -99,5 +99,5 @@ export async function showInExo(
   }
   show();
   // Without a name, because a sender's name is not Exo's own words
-  return { note: "It is on their screen now." };
+  return { note: "It is open in Exo's window now." };
 }
