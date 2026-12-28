@@ -77,7 +77,9 @@ say(sh("sw_vers"), sh("uname -m"), sh("system_profiler SPDisplaysDataType | grep
 say("first-open check was:", sh("spctl --status"));
 sh("sudo spctl --global-enable");
 say("first-open check is:", sh("spctl --status"));
-const built = `${process.cwd()}/release/mac-arm64/Exo.app`;
+const built = `${process.cwd()}/${sh("ls -d release/mac*/Exo.app")}`;
+// What is published only runs on the newer Macs
+const isIntel = process.arch === "x64";
 
 await part("look", async () => {
   const app = await _electron.launch({
@@ -182,7 +184,7 @@ const pressDownload = async (name, from, patch) => {
 };
 await part("Download in this version", () => pressDownload("download-new", built));
 
-await part("Download in the real 0.15.4", async () => {
+if (!isIntel) await part("Download in the real 0.15.4", async () => {
   const url = "https://github.com/drebaglioni/mail-app/releases/download/v0.15.4/exo-0.15.4-arm64-mac.dmg";
   say(sh(`curl -sSL -o /tmp/old.dmg ${url} && ls -l /tmp/old.dmg`, 180_000));
   sh("hdiutil attach -nobrowse -mountpoint /tmp/old /tmp/old.dmg", 120_000);
@@ -227,7 +229,7 @@ await part("what macOS says the first time", async () => {
   await quit();
 });
 
-await part("from the real 0.15.4 to this one", async () => {
+if (!isIntel) await part("from the real 0.15.4 to this one", async () => {
   install("/tmp/old/Exo.app");
   sh(`xattr -cr ${APP}`);
   open("--env EXO_DEMO_MODE=true");
@@ -255,6 +257,7 @@ await part("finding Codex when opened from the Finder", async () => {
     say(`${label}:`, answer);
     await quit();
   };
+  if (isIntel) sh("sudo mkdir -p /opt/homebrew && sudo chown $(whoami) /opt/homebrew");
   await ask("not installed");
   say(sh("npm i -g --prefix /opt/homebrew @openai/codex@0.150.0 | tail -2", 120_000));
   say(sh("/opt/homebrew/bin/codex --version"));
