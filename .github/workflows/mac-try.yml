@@ -1,0 +1,31 @@
+# Temporary: follows the install steps with the published download on a real Mac. Removed again afterwards.
+name: Try the download
+
+on:
+  push:
+    branches: [claude/eloquent-hawking-6ae7lo]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  download:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: node scripts/mac-try.mjs
+        env:
+          VERSION: 0.16.0
+          GH_TOKEN: ${{ github.token }}
+      # The installed copy is the published one by now, if it was there
+      - run: |
+          if [ -d /tmp/new/Exo.app ]; then npx playwright test --project=packaged --reporter=line; else echo "0.16.0 was not there yet"; fi
+        env:
+          EXO_PACKAGED_BINARY: /Applications/Exo.app/Contents/MacOS/Exo
