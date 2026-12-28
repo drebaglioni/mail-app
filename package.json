@@ -14,7 +14,7 @@
   ],
   "scripts": {
     "dev": "npm run ensure-native && npm run build:worker && electron-vite dev",
-    "dev:demo": "npm run ensure-native && EXO_DEMO_MODE=true electron-vite dev",
+    "dev:demo": "EXO_DEMO_MODE=true npm run dev --",
     "build:worker": "vite build --config vite.worker.config.ts",
     "build": "electron-vite build && npm run build:worker",
     "preview": "electron-vite preview",
