@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import type {
   AgentProvider,
   AgentProviderConfig,
@@ -6,7 +7,9 @@ import type {
   AgentRunResult,
   AgentEvent,
   AgentFrameworkConfig,
+  AgentToolSpec,
 } from "../types";
+import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedEmail } from "../../../shared/prompt-safety";
 import { createLogger } from "../../services/logger";
 import { AiProblemError } from "../../services/ai-problem";
 import { findCodexProblem, runCodexExec } from "../../services/codex-service";
@@ -191,17 +194,32 @@ function resolveCodexModel(
   return modelOverride;
 }
 
+// Other providers bring their own version of these. Here they would only cost a request.
+const TOOLS_WITHOUT_EFFECT = new Set(["web_search", "browse_web"]);
+
+function describeTool({ name, description, inputSchema }: AgentToolSpec): string {
+  const { $schema: _, ...argumentsSchema } = z.toJSONSchema(inputSchema);
+  return `- ${name}: ${description}\n  arguments: ${JSON.stringify(argumentsSchema)}`;
+}
+
 function buildCodexAgentPrompt(convo: ConversationEntry[], params: AgentRunParams): string {
-  const toolList = params.tools.map((tool) => `- ${tool.name}: ${tool.description}`).join("\n");
+  const { context } = params;
+  const toolList = params.tools
+    .filter((tool) => !TOOLS_WITHOUT_EFFECT.has(tool.name))
+    .map(describeTool)
+    .join("\n");
 
   const contextLines = [
-    `accountId=${params.context.accountId}`,
-    params.context.currentEmailId ? `currentEmailId=${params.context.currentEmailId}` : null,
-    params.context.currentThreadId ? `currentThreadId=${params.context.currentThreadId}` : null,
-    params.context.userEmail ? `userEmail=${params.context.userEmail}` : null,
-    params.context.emailSubject ? `emailSubject=${params.context.emailSubject}` : null,
-    params.context.emailFrom ? `emailFrom=${params.context.emailFrom}` : null,
-    params.context.memoryContext ? `memoryContext=${params.context.memoryContext}` : null,
+    `accountId=${context.accountId}`,
+    context.currentEmailId ? `currentEmailId=${context.currentEmailId}` : null,
+    context.currentThreadId ? `currentThreadId=${context.currentThreadId}` : null,
+    context.userEmail ? `userEmail=${context.userEmail}` : null,
+    context.memoryContext ? `memoryContext=${context.memoryContext}` : null,
+    context.emailSubject || context.emailFrom
+      ? `currentEmail:\n${wrapUntrustedEmail(
+          `from: ${context.emailFrom ?? ""}\nsubject: ${context.emailSubject ?? ""}`,
+        )}`
+      : null,
   ]
     .filter(Boolean)
     .join("\n");
@@ -209,7 +227,7 @@ function buildCodexAgentPrompt(convo: ConversationEntry[], params: AgentRunParam
   const transcript = convo
     .map((entry) => {
       if (entry.role === "tool") {
-        return `TOOL_RESULT (${entry.toolName}):\n${entry.content}`;
+        return `TOOL_RESULT (${entry.toolName}):\n${wrapUntrustedEmail(entry.content)}`;
       }
       return `${entry.role.toUpperCase()}:\n${entry.content}`;
     })
@@ -222,6 +240,8 @@ function buildCodexAgentPrompt(convo: ConversationEntry[], params: AgentRunParam
     '{"type":"tool_call","tool_name":"<tool name>","arguments":{"key":"value"}}',
     'When you are ready to answer, respond with JSON only: {"type":"final","content":"..."}',
     "Do not output markdown fences around the JSON.",
+    "",
+    UNTRUSTED_DATA_INSTRUCTION,
     "",
     "AVAILABLE TOOLS:",
     toolList || "(none)",

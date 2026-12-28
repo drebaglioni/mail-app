@@ -1258,38 +1258,17 @@ When you see emails in a thread where ${eaName} is coordinating scheduling with 
       this.forceQueuedDrafts.delete(emailId);
     }
 
+    const draftRun = this.buildAgentDraftContext(emailId);
+    if (!draftRun) {
+      log.warn(`[Prefetch] No accounts configured — skipping agent draft for ${emailId}`);
+      this.processedDrafts.add(emailId);
+      this.markAgentDraftDone(emailId, "failed");
+      return;
+    }
+    const { prompt, context, taskId } = draftRun;
     log.info(`[Prefetch] Starting agent draft for email ${emailId}`);
 
-    const taskId = buildAutoDraftTaskId(emailId);
-
     try {
-      const config = getConfig();
-      let prompt = config.agentDrafterPrompt || DEFAULT_AGENT_DRAFTER_PROMPT;
-      if (config.ea) {
-        prompt += this.buildEAPromptSuffix(config.ea);
-      }
-
-      const accounts = getAccounts();
-      if (accounts.length === 0) {
-        log.warn(`[Prefetch] No accounts configured — skipping agent draft for ${emailId}`);
-        this.processedDrafts.add(emailId);
-        this.markAgentDraftDone(emailId, "failed");
-        return;
-      }
-      const account = email.accountId
-        ? accounts.find((a) => a.id === email.accountId)
-        : (accounts.find((a) => a.isPrimary) ?? accounts[0]);
-      const context: AgentContext = {
-        accountId: account?.id || "",
-        currentEmailId: emailId,
-        currentThreadId: email.threadId,
-        userEmail: account?.email || "",
-        userName: account?.displayName,
-        emailSubject: email.subject,
-        emailFrom: email.from,
-        emailBody: email.body ?? "",
-      };
-
       // Track which taskId is active for this email so we can detect superseded tasks
       this.activeAgentTaskIds.set(emailId, taskId);
 
@@ -1697,8 +1676,8 @@ When you see emails in a thread where ${eaName} is coordinating scheduling with 
   }
 
   /**
-   * Build the agent context for drafting a reply to a specific email.
-   * Extracted from processAgentDraft so it can be reused by the rerun IPC handler.
+   * Build the agent context for drafting a reply to a specific email. The run isn't
+   * marked as asked for, which keeps it to reading and to this one reply.
    */
   buildAgentDraftContext(
     emailId: string,

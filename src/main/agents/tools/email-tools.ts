@@ -3,6 +3,7 @@ import { type ToolDefinition, ToolRiskLevel } from "./types";
 import type { DashboardEmail } from "../../../shared/types";
 import { draftBodyToHtml } from "../../../shared/draft-utils";
 import { htmlToPlainText } from "../../util/html-to-text";
+import { describeEmails } from "./describe-emails";
 
 const readEmail: ToolDefinition<{ emailId: string }> = {
   name: "read_email",
@@ -179,31 +180,31 @@ const _archiveEmail: ToolDefinition<{ accountId: string; emailId: string }> = {
 const modifyLabels: ToolDefinition<{
   accountId: string;
   emailId: string;
-  addLabelIds?: string[];
-  removeLabelIds?: string[];
+  addLabelIds?: Array<"STARRED" | "UNREAD" | "INBOX" | "TRASH">;
+  removeLabelIds?: Array<"STARRED" | "UNREAD">;
 }> = {
   name: "modify_labels",
   description:
-    "Modify Gmail labels on an email. Can add and remove labels. Common labels: UNREAD, STARRED, IMPORTANT, TRASH, SPAM. Note: removing the INBOX label (archiving) is disabled.",
+    "Star an email, mark it read or unread, put it back in the inbox, or delete it, by changing its Gmail labels. The user is asked before anything is deleted. Archiving isn't possible.",
   category: "email",
   riskLevel: ToolRiskLevel.LOW,
+  approval: async ({ emailId, accountId, addLabelIds }, ctx) =>
+    addLabelIds?.includes("TRASH")
+      ? `Delete ${await describeEmails([emailId], accountId, ctx)}`
+      : null,
   inputSchema: z.object({
     accountId: z.string().describe("The account ID"),
     emailId: z.string().describe("The email ID to modify"),
-    addLabelIds: z.array(z.string()).optional().describe("Label IDs to add"),
-    removeLabelIds: z
-      .array(z.string())
+    addLabelIds: z
+      .array(z.enum(["STARRED", "UNREAD", "INBOX", "TRASH"]))
       .optional()
-      .describe(
-        "Label IDs to remove (e.g. ['UNREAD'] to mark as read). Removing INBOX is disabled.",
-      ),
+      .describe("Label IDs to add"),
+    removeLabelIds: z
+      .array(z.enum(["STARRED", "UNREAD"]))
+      .optional()
+      .describe("Label IDs to remove (e.g. ['UNREAD'] to mark as read)"),
   }),
   async execute(input, ctx) {
-    // Block archiving (removing INBOX label) before any mutations
-    if (input.removeLabelIds?.includes("INBOX")) {
-      throw new Error("Archiving (removing INBOX label) is disabled — too disruptive");
-    }
-
     // The GmailClient doesn't have a generic modifyLabels, so we use
     // specific methods based on what's being changed
     if (input.addLabelIds?.includes("STARRED")) {

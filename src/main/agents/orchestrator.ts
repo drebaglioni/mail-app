@@ -9,14 +9,14 @@ import type {
   ConfirmationDetails,
   OrchestratorDeps,
   ScopedAgentEvent,
-  ToolExecutorFn,
 } from "./types";
 import { AgentProviderRegistry } from "./providers/registry";
 import { ClaudeAgentProvider } from "./providers/claude-agent-provider";
 import { CodexAgentProvider } from "./providers/codex-agent-provider";
 import { OpenClawAgentProvider } from "./providers/openclaw/openclaw-agent-provider";
 import { OpenCodeAgentProvider } from "./providers/opencode/opencode-agent-provider";
-import { PermissionGate } from "./permission-gate";
+import { isToolOffered } from "./permission-gate";
+import { createToolExecutor } from "./tool-executor";
 import type { ToolRegistry } from "./tools/registry";
 import type { ProxyContext } from "./tools/types";
 import { createSubAgentTool } from "./tools/sub-agent-tool";
@@ -110,48 +110,20 @@ export class AgentOrchestrator {
     return this.toolRegistry;
   }
 
-  private buildProxyContext(): ProxyContext {
-    return {
-      db: this.deps.dbProxy,
-      gmail: this.deps.gmailProxy,
-    };
-  }
-
-  private buildToolExecutor(
-    taskId: string,
-    registry: ToolRegistry,
-    proxyCtx: ProxyContext,
-  ): ToolExecutorFn {
-    const permissionGate = new PermissionGate();
-
-    return async (toolName: string, args: Record<string, unknown>): Promise<unknown> => {
-      const tool = registry.get(toolName);
-      if (!tool) throw new Error(`Unknown tool: ${toolName}`);
-
-      const decision = permissionGate.checkPermission(tool, args);
-
-      if (decision.action === "confirm" || decision.action === "confirm_preview") {
-        const toolCallId = randomUUID();
-        const approved = await this.awaitConfirmation(
-          taskId,
-          toolCallId,
-          toolName,
-          decision.action === "confirm_preview" ? decision.previewData : args,
-          decision.description,
-        );
-        if (!approved) {
-          throw new Error(`Tool "${toolName}" was rejected by user`);
-        }
-      }
-
-      // Tag proxy requests with taskId so cancellation is scoped
+  private buildProxyContext(taskId: string): ProxyContext {
+    // Tags each request with its task the moment it is made, so that cancelling
+    // one task leaves the requests of others alone
+    const tagged = (request: () => Promise<unknown>): Promise<unknown> => {
       this.deps.setActiveTaskId(taskId);
       try {
-        const parsed = tool.inputSchema.parse(args);
-        return await tool.execute(parsed, proxyCtx);
+        return request();
       } finally {
         this.deps.setActiveTaskId(null);
       }
+    };
+    return {
+      db: (...args) => tagged(() => this.deps.dbProxy(...args)),
+      gmail: (...args) => tagged(() => this.deps.gmailProxy(...args)),
     };
   }
 
@@ -183,7 +155,7 @@ export class AgentOrchestrator {
 
     // Build tool registry, proxy context, and executor
     const baseRegistry = await this.getToolRegistry();
-    const runRegistry = baseRegistry.clone();
+    const runRegistry = baseRegistry.clone((tool) => isToolOffered(tool, context));
 
     // Detect providers that can serve as sub-agent tools for this run.
     // A provider is eligible if it implements asSubAgentTool(), is not being
@@ -207,6 +179,7 @@ export class AgentOrchestrator {
         context,
         parentProviderId: providerIds[0],
       });
+      if (!isToolOffered(subAgentTool, context)) continue;
       runRegistry.register(subAgentTool);
 
       if (toolConfig.systemPromptGuidance) {
@@ -214,8 +187,13 @@ export class AgentOrchestrator {
       }
     }
 
-    const proxyCtx = this.buildProxyContext();
-    const toolExecutor = this.buildToolExecutor(taskId, runRegistry, proxyCtx);
+    const toolExecutor = createToolExecutor({
+      registry: runRegistry,
+      context,
+      proxies: this.buildProxyContext(taskId),
+      askUser: (toolName, input, question) =>
+        this.awaitConfirmation(taskId, randomUUID(), toolName, input, question),
+    });
     const tools = runRegistry.toAgentToolSpecs();
 
     // Attach systemPromptGuidance to sub-agent tool specs
@@ -308,14 +286,14 @@ export class AgentOrchestrator {
    * Request confirmation from the user for a tool call.
    * Returns a Promise that resolves when the user approves or denies.
    */
-  awaitConfirmation(
+  private async awaitConfirmation(
     taskId: string,
     toolCallId: string,
     toolName: string,
     input: unknown,
     description: string,
   ): Promise<boolean> {
-    return new Promise((resolve) => {
+    const approved = await new Promise<boolean>((resolve) => {
       if (!this.pendingConfirmations.has(taskId)) {
         this.pendingConfirmations.set(taskId, new Map());
       }
@@ -334,6 +312,11 @@ export class AgentOrchestrator {
         description,
       });
     });
+    // Takes the question off the screen, unless it went because the task was stopped
+    if (this.activeTasks.has(taskId)) {
+      this.emitToRenderer(taskId, { type: "state", state: "running" });
+    }
+    return approved;
   }
 
   private rejectPendingConfirmations(taskId: string): void {

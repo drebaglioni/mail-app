@@ -58,7 +58,13 @@ export function registerAgentIpc(): void {
             ? (ollamaConfig?.model ?? getModelIdForFeature("agentChat"))
             : undefined;
 
-        await agentCoordinator.runAgent(taskId, providerIds, prompt, context, modelOverride);
+        await agentCoordinator.runAgent(
+          taskId,
+          providerIds,
+          prompt,
+          { ...context, askedByUser: true },
+          modelOverride,
+        );
         return { success: true, data: { taskId } };
       } catch (error) {
         return {

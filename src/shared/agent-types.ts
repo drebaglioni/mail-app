@@ -71,6 +71,11 @@ export interface AgentProviderConfig {
 
 export interface AgentContext {
   accountId: string;
+  /**
+   * The user asked for this run and is there to approve what it does. A run without
+   * this may only read, and draft the reply to `currentEmailId`.
+   */
+  askedByUser?: boolean;
   currentEmailId?: string;
   currentThreadId?: string;
   currentDraftId?: string;

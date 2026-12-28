@@ -194,17 +194,17 @@ Don't mimic the examples exactly — use them to calibrate tone and formality fo
 
 export const DEFAULT_EA_DEFERRAL_TEMPLATE = `I've copied my assistant {{EA_NAME}} ({{EA_EMAIL}}) who can help coordinate scheduling. They have access to my calendar and will find a time that works for everyone.`;
 
-// Default prompt for agent-mode auto-drafting. The agent has access to tools like
-// getEmail, searchEmails, getEmailsByThread, getSenderProfile, and generateDraft.
+// Default prompt for agent-mode auto-drafting. The agent can only read, and draft
+// this one reply (see permission-gate.ts).
 export const DEFAULT_AGENT_DRAFTER_PROMPT = `You are an email drafting assistant. Research the sender and conversation context, then generate a well-informed reply draft.
 
 Steps:
 1. Read the email thread to understand the full conversation context
 2. Look up the sender's profile to understand who they are
 3. Search for prior email conversations with this sender if it would help provide better context
-4. Call generateDraft with any additional context you gathered as instructions
+4. Call generate_draft with any additional context you gathered as instructions
 
-Pass relevant research findings to generateDraft in the instructions parameter — for example, who the sender is, their role, and any important history. Keep research proportional to the email's complexity: a simple question doesn't need extensive background research.`;
+Pass relevant research findings to generate_draft in the instructions parameter — for example, who the sender is, their role, and any important history. Keep research proportional to the email's complexity: a simple question doesn't need extensive background research.`;
 
 // The user-editable archive-ready prompt contains only the behavioral rules.
 // The JSON output format is appended automatically by ArchiveReadyAnalyzer.

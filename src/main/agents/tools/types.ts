@@ -19,6 +19,11 @@ export interface ToolDefinition<TInput = unknown, TOutput = unknown> {
   description: string;
   category: "email" | "analysis" | "context" | "browser" | "external";
   riskLevel: ToolRiskLevel;
+  /**
+   * What the user has to agree to before this runs, in words they can judge it by.
+   * Null when this use needs no yes.
+   */
+  approval?: (input: TInput, ctx: ProxyContext) => Promise<string | null>;
   inputSchema: z.ZodType<TInput>;
   outputSchema?: z.ZodType<TOutput>;
   execute: (input: TInput, ctx: ProxyContext) => Promise<TOutput>;

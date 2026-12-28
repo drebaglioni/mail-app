@@ -1,5 +1,17 @@
 import { z } from "zod";
 import { type ToolDefinition, ToolRiskLevel } from "./types";
+import { describeEmails } from "./describe-emails";
+
+const WHEN_ADDED: Record<string, string> = {
+  TRASH: "Delete",
+  SPAM: "Mark as spam",
+  STARRED: "Star",
+  UNREAD: "Mark as unread",
+};
+const WHEN_REMOVED: Record<string, string> = {
+  STARRED: "Remove the star",
+  UNREAD: "Mark as read",
+};
 
 /**
  * Browse the web via a headless/local browser.
@@ -55,6 +67,13 @@ const batchModifyLabels: ToolDefinition<{
     "Note: removing the INBOX label (archiving) is disabled.",
   category: "email",
   riskLevel: ToolRiskLevel.MEDIUM,
+  approval: async ({ emailIds, accountId, addLabelIds = [], removeLabelIds = [] }, ctx) => {
+    const changes = [
+      ...addLabelIds.map((label) => WHEN_ADDED[label] ?? `Add the label ${label}`),
+      ...removeLabelIds.map((label) => WHEN_REMOVED[label] ?? `Remove the label ${label}`),
+    ];
+    return `${changes.join(", ")}: ${await describeEmails(emailIds, accountId, ctx)}`;
+  },
   inputSchema: z.object({
     emailIds: z.array(z.string()).min(1).describe("Array of email IDs to modify"),
     addLabelIds: z.array(z.string()).optional().describe("Label IDs to add (e.g. ['STARRED'])"),

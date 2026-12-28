@@ -56,7 +56,7 @@ const lookupSender: ToolDefinition<{ email: string }> = {
     return {
       email: input.email,
       cached: false,
-      message: "No cached profile found. Use web_search to find information about this sender.",
+      message: "Nothing is known about this sender yet.",
     };
   },
 };

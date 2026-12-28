@@ -59,11 +59,11 @@ export class ToolRegistry {
     });
   }
 
-  /** Create a copy of this registry (for adding per-run dynamic tools). */
-  clone(): ToolRegistry {
+  /** Copy the tools a run may use, so that it can also get tools of its own. */
+  clone(isIncluded: (tool: ToolDefinition) => boolean): ToolRegistry {
     const cloned = new ToolRegistry();
     for (const tool of this.tools.values()) {
-      cloned.register(tool);
+      if (isIncluded(tool)) cloned.register(tool);
     }
     return cloned;
   }

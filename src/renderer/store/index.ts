@@ -1734,6 +1734,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         taskStatus = "failed";
       } else if (allRuns.some((r) => r.status === "pending_approval")) {
         taskStatus = "pending_approval";
+      } else if (task.status === "pending_approval") {
+        // The user has answered, so it goes on
+        taskStatus = "running";
       }
 
       return {

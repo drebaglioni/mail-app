@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { MemoryScope } from "../../../shared/types";
 import { type ToolDefinition, ToolRiskLevel } from "./types";
 
 const webSearch: ToolDefinition<{ query: string }> = {
@@ -42,7 +43,7 @@ const getCalendar: ToolDefinition<{ accountId: string; date: string }> = {
 const saveMemory: ToolDefinition<{
   accountId: string;
   content: string;
-  scope: string;
+  scope: MemoryScope;
   scopeValue?: string;
 }> = {
   name: "save_memory",
@@ -53,20 +54,35 @@ const saveMemory: ToolDefinition<{
     "- 'person': applies only to a specific email address (scopeValue = email)\n" +
     "- 'domain': applies to everyone at a company/domain (scopeValue = domain)\n" +
     "- 'category': applies to a type of email (scopeValue = category name like 'scheduling', 'client-requests')\n" +
-    "- 'global': applies to all emails",
+    "- 'global': applies to all emails\n" +
+    "The user is asked before it is saved.",
   category: "context",
   riskLevel: ToolRiskLevel.LOW,
-  inputSchema: z.object({
-    accountId: z.string().describe("The account ID to save the memory for"),
-    content: z.string().describe("The preference or instruction to remember"),
-    scope: z.enum(["person", "domain", "category", "global"]).describe("Scope of the memory"),
-    scopeValue: z
-      .string()
-      .optional()
-      .describe(
-        "Email address (person), domain (domain), or category name (category). Not needed for global.",
-      ),
-  }),
+  approval: async ({ content, scope, scopeValue }) => {
+    // Only by the scope, or a value left in a global one would make it look narrow
+    const audience =
+      scope === "global"
+        ? "everyone"
+        : scope === "category"
+          ? `emails about ${scopeValue}`
+          : scopeValue;
+    return `Remember “${content}” for ${audience}`;
+  },
+  inputSchema: z
+    .object({
+      accountId: z.string().describe("The account ID to save the memory for"),
+      content: z.string().describe("The preference or instruction to remember"),
+      scope: z.enum(["person", "domain", "category", "global"]).describe("Scope of the memory"),
+      scopeValue: z
+        .string()
+        .optional()
+        .describe(
+          "Email address (person), domain (domain), or category name (category). Not needed for global.",
+        ),
+    })
+    .refine(({ scope, scopeValue }) => scope === "global" || !!scopeValue, {
+      message: "Only a global memory goes without a scopeValue",
+    }),
   async execute(input, ctx) {
     const { randomUUID } = await import("crypto");
     const now = Date.now();
