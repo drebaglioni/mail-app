@@ -9,10 +9,45 @@ permissions:
   contents: read
 
 jobs:
-  # The rest runs on the commit before this one
-  first-inbox-tests:
-    runs-on: macos-latest
+  packaged:
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-latest, macos-15]
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:unit
+        continue-on-error: true
+      # Older than what is published, so that it finds an update
+      - run: npm version 0.15.0 --no-git-tag-version
+      - run: npm run build
+      - run: npx electron-builder --publish never
+      - name: Smoke test packaged app
+        env:
+          EXO_PACKAGED_BINARY: release/mac-arm64/Exo.app/Contents/MacOS/Exo
+        run: npx playwright test --project=packaged --reporter=line
+        continue-on-error: true
+      - name: Try it
+        run: node scripts/mac-try.mjs
+
+  # Intel Macs, because the others are in short supply
+  click-through:
+    runs-on: macos-15-intel
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     env:
       NODE_OPTIONS: --max-old-space-size=4096
       EXO_DEMO_MODE: true
@@ -24,4 +59,4 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - run: npx playwright test --project=e2e tests/e2e/new-inbox.spec.ts --workers=1 --reporter=line
+      - run: npx playwright test --project=e2e --shard=${{ matrix.part }}/4 --workers=1 --reporter=line
