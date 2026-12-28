@@ -3,11 +3,6 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
-const OLD_MODEL_ERROR =
-  "The selected model is not supported by Codex. Exo will use your configured Codex model (for example: o3). Retry the agent run.";
-const NEW_MODEL_ERROR =
-  "The selected model is not supported by Codex. Exo retried with Codex's default model, but the request still failed. Set a supported model in Settings (for example: o3) and retry.";
-
 function resolveAsarPath(inputArg) {
   if (!inputArg) {
     return "release/mac-arm64/Exo.app/Contents/Resources/app.asar";
@@ -43,22 +38,19 @@ function main() {
   if (!chunkMatch) {
     throw new Error("Could not resolve active worker chunk from out/worker/agent-worker.cjs");
   }
-  const activeChunkName = chunkMatch[1];
-  const activeChunkPath = `out/worker/${activeChunkName}`;
 
-  const chunkSource = extractAsarFile(asarPath, activeChunkPath).toString("utf8");
-  if (chunkSource.includes(OLD_MODEL_ERROR)) {
-    throw new Error(
-      `Stale packaged worker detected. Active chunk ${activeChunkName} still contains old Codex model error text.`,
-    );
-  }
-  if (!chunkSource.includes(NEW_MODEL_ERROR)) {
-    throw new Error(
-      `Active chunk ${activeChunkName} does not contain expected new Codex model error text.`,
-    );
+  // Compared with the last build, because a stale one looks the same from the outside
+  const files = [chunkMatch[1], "agent-bridge.cjs"].map((name) => `out/worker/${name}`);
+  for (const file of files) {
+    if (!existsSync(file)) {
+      throw new Error(`${file} is not in the last build. Build and package again.`);
+    }
+    if (!extractAsarFile(asarPath, file).equals(readFileSync(file))) {
+      throw new Error(`${file} in ${asarPath} is not the one from the last build.`);
+    }
   }
 
-  console.log(`OK: active worker chunk ${activeChunkName} is up to date in ${asarPath}`);
+  console.log(`OK: ${files.join(" and ")} are up to date in ${asarPath}`);
 }
 
 main();
