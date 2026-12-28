@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   old-download:
+    if: false
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 20
     strategy:
@@ -26,3 +27,26 @@ jobs:
       - run: node scripts/mac-try.mjs
         env:
           ONLY: Download in the real 0.15.4
+
+  look:
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-26-intel]
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx electron-builder --mac dir --publish never
+      - run: node scripts/mac-try.mjs
+        env:
+          ONLY: look
