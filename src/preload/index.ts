@@ -234,6 +234,13 @@ const api = {
       ipcRenderer.invoke("settings:validate-api-key", { apiKey }),
     codexAuthStatus: (): Promise<unknown> => ipcRenderer.invoke("settings:codex-auth-status"),
     aiProblem: (): Promise<unknown> => ipcRenderer.invoke("settings:ai-problem"),
+    onAiProblemChange: (callback: () => void): (() => void) => {
+      const handler = () => callback();
+      ipcRenderer.on("settings:ai-problem-changed", handler);
+      return () => {
+        ipcRenderer.removeListener("settings:ai-problem-changed", handler);
+      };
+    },
     testCodexConnection: (): Promise<unknown> =>
       ipcRenderer.invoke("settings:test-codex-connection"),
     validateOllamaKey: (apiKey: string): Promise<unknown> =>

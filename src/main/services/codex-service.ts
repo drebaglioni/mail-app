@@ -3,7 +3,11 @@ import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
 import { promisify } from "util";
+import * as chrono from "chrono-node";
 import semver from "semver";
+import { z } from "zod";
+import type { AiProblem } from "../../shared/agent-types";
+import { AiProblemError, setAiProblem } from "./ai-problem";
 import { createLogger } from "./logger";
 
 const log = createLogger("codex-service");
@@ -35,6 +39,9 @@ const NO_LOCAL_ACCESS_FLAGS = ["shell_tool", "view_image", "apps", "plugins"].fl
  */
 const NO_LOCAL_ACCESS_ENV = { CODEX_EXEC_SERVER_URL: "none" };
 
+/** How soon to see whether something that isn't bound to a time is over. */
+const RECHECK_MS = 60_000;
+
 export interface CodexAuthStatus {
   cliAvailable: boolean;
   authenticated: boolean;
@@ -56,8 +63,6 @@ export interface CodexExecResult {
     cache_read_input_tokens: number;
     cache_creation_input_tokens: number;
   };
-  rawStdout: string;
-  rawStderr: string;
 }
 
 /**
@@ -67,17 +72,6 @@ export interface CodexExecResult {
  */
 function isPlanLogin(statusText: string): boolean {
   return /logged in using chatgpt/i.test(statusText);
-}
-
-/** What the user has to fix before Codex can run on their plan, or null if it can. */
-export function getCodexLoginProblem(auth: CodexAuthStatus): string | null {
-  if (!auth.cliAvailable) {
-    return "Codex isn't installed. Install it, then run “codex login” and choose ChatGPT.";
-  }
-  if (!auth.authenticated) {
-    return "Codex isn't signed in with your ChatGPT plan. Run “codex login” and choose ChatGPT.";
-  }
-  return null;
 }
 
 function envWithoutApiKeys(): NodeJS.ProcessEnv {
@@ -115,15 +109,37 @@ export async function getCodexAuthStatus(cliPath: string = "codex"): Promise<Cod
   });
 }
 
-/** Refuses to run on a CLI where the local-access restrictions are unverified. */
-async function assertSupportedCodexCli(cliPath: string, signal?: AbortSignal): Promise<void> {
-  const { stdout } = await execFileAsync(cliPath, ["--version"], { timeout: 10_000, signal });
+/** Whether the local-access restrictions are known to work on the installed CLI. */
+async function isSupportedCodexCli(cliPath: string): Promise<boolean> {
+  const { stdout } = await execFileAsync(cliPath, ["--version"], { timeout: 10_000 });
   const version = semver.coerce(stdout, { includePrerelease: true });
-  if (version && semver.gte(version, MIN_CODEX_CLI_VERSION)) return;
+  return version !== null && semver.gte(version, MIN_CODEX_CLI_VERSION);
+}
 
-  throw new Error(
-    `Codex CLI ${version?.version ?? "(unknown version)"} is not supported. Exo needs ${MIN_CODEX_CLI_VERSION} or newer to stop emails from making Codex read files on this computer. Update it (for example: npm install -g @openai/codex@latest) and retry.`,
-  );
+/**
+ * What the user has to fix before Codex can run on their plan, or null if it can.
+ * Looks only at this computer. ChatGPT may still refuse, see toAiProblem.
+ */
+export async function findCodexProblem(cliPath?: string): Promise<AiProblem | null> {
+  const retryAt = Date.now() + RECHECK_MS;
+  const auth = await getCodexAuthStatus(cliPath || "codex");
+  if (!auth.cliAvailable) {
+    return {
+      message: "Codex isn’t installed. Install it, then run “codex login” and choose ChatGPT.",
+      retryAt,
+    };
+  }
+  if (!(await isSupportedCodexCli(cliPath || "codex"))) {
+    return { message: "Codex is out of date. Run “codex update”.", retryAt };
+  }
+  if (!auth.authenticated) {
+    return {
+      message:
+        "Codex isn’t signed in with your ChatGPT plan. Run “codex login” and choose ChatGPT.",
+      retryAt,
+    };
+  }
+  return null;
 }
 
 export async function runCodexExec(
@@ -131,46 +147,47 @@ export async function runCodexExec(
   opts: CodexExecOptions = {},
 ): Promise<CodexExecResult> {
   const cliPath = opts.cliPath || "codex";
-  const timeoutMs = opts.timeoutMs ?? 120_000;
+  const run = { ...opts, cliPath, timeoutMs: opts.timeoutMs ?? 120_000 };
 
   // Checked on every run: the login can change outside Exo at any time, and
-  // this takes about 50ms against a request of several seconds.
-  const loginProblem = getCodexLoginProblem(await getCodexAuthStatus(cliPath));
-  if (loginProblem) throw new Error(loginProblem);
-  await assertSupportedCodexCli(cliPath, opts.signal);
+  // this takes about 100ms against a request of several seconds.
+  const setupProblem = await findCodexProblem(cliPath);
+  if (setupProblem) stopFor(setupProblem);
 
   try {
-    return await runCodexExecOnce(prompt, {
-      ...opts,
-      cliPath,
-      timeoutMs,
-      model: opts.model,
-    });
-  } catch (firstError) {
-    const firstMessage = firstError instanceof Error ? firstError.message : String(firstError);
-
-    // Some app flows pass an Anthropic model id into Codex (or users may set an
-    // unsupported model in Settings). Retry once without --model so Codex can use
-    // its own configured default model.
-    if (opts.model && isUnsupportedModelError(firstMessage)) {
+    const result = await runCodexExecOnce(prompt, run).catch((error: unknown) => {
+      // Some app flows pass an Anthropic model id into Codex (or users may set an
+      // unsupported model in Settings). Retry once without --model so Codex can use
+      // its own default model.
+      if (!opts.model || !isUnsupportedModelError(reasonOf(error))) throw error;
       log.warn(
         `[Codex] Model "${opts.model}" is unsupported; retrying request with Codex default model`,
       );
-      try {
-        return await runCodexExecOnce(prompt, {
-          ...opts,
-          cliPath,
-          timeoutMs,
-          model: undefined,
-        });
-      } catch (retryError) {
-        const retryMessage = retryError instanceof Error ? retryError.message : String(retryError);
-        throw new Error(normalizeCodexError(retryMessage));
-      }
-    }
-
-    throw new Error(normalizeCodexError(firstMessage));
+      return runCodexExecOnce(prompt, { ...run, model: undefined });
+    });
+    setAiProblem(null);
+    return result;
+  } catch (error) {
+    if (opts.signal?.aborted) throw error;
+    const reason = reasonOf(error);
+    log.warn(`[Codex] Request failed: ${reason}`);
+    const problem = toAiProblem(reason);
+    if (problem) stopFor(problem);
+    throw new Error(
+      isUnsupportedModelError(reason)
+        ? "ChatGPT doesn’t offer this model. Choose another in Settings."
+        : reason,
+    );
   }
+}
+
+function reasonOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function stopFor(problem: AiProblem): never {
+  setAiProblem(problem);
+  throw new AiProblemError(problem);
 }
 
 type ResolvedCodexExecOptions = CodexExecOptions &
@@ -249,22 +266,22 @@ async function spawnCodexExec(
     child.on("close", (code) => {
       clearTimeout(timer);
       if (killedByTimeout) {
-        reject(new Error(`Codex request timed out after ${opts.timeoutMs}ms`));
+        // Without a connection, Codex says so and waits for one, however long it takes
+        reject(new Error(readFailure(stdout) ?? "ChatGPT took too long to answer."));
         return;
       }
       if (code !== 0) {
-        const msg = (stderr || stdout || "").trim();
+        const msg = readFailure(stdout) ?? (stderr || stdout).trim();
         reject(new Error(msg || `codex exited with code ${code}`));
         return;
       }
 
-      const parsed = parseCodexJsonl(stdout);
-      resolve({
-        text: parsed.text,
-        usage: parsed.usage,
-        rawStdout: stdout,
-        rawStderr: stderr,
-      });
+      const answer = readAnswer(stdout);
+      if (!answer.text.trim()) {
+        reject(new Error("ChatGPT gave no answer."));
+        return;
+      }
+      resolve(answer);
     });
 
     child.stdin.write(prompt);
@@ -275,93 +292,126 @@ async function spawnCodexExec(
 export async function testCodexConnection(
   opts: Pick<CodexExecOptions, "cliPath" | "model"> = {},
 ): Promise<void> {
-  const res = await runCodexExec("Reply with exactly READY and nothing else.", {
-    ...opts,
-    timeoutMs: 20_000,
-  });
-  const answer = res.text.trim();
-  if (!answer) {
-    throw new Error("Codex returned an empty response");
-  }
-  log.info(`[Codex] Health response: ${answer.slice(0, 120)}`);
+  await runCodexExec("Reply with exactly READY and nothing else.", { ...opts, timeoutMs: 60_000 });
 }
 
-function normalizeCodexError(message: string): string {
-  if (
-    /model is not supported when using Codex with a ChatGPT account/i.test(message) ||
-    /invalid_request_error/i.test(message) ||
-    /claude-opus-4-6/i.test(message)
-  ) {
-    return "The selected model is not supported by Codex. Exo retried with Codex's default model, but the request still failed. Set a supported model in Settings (for example: o3) and retry.";
+const LIMIT_REACHED = "You’ve reached your ChatGPT plan’s limit.";
+const CLOCK = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const DAY = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" });
+
+/**
+ * Codex passes on why ChatGPT refused only as text. These are the reasons that have
+ * nothing to do with the request, so every other one would end the same way.
+ */
+export function toAiProblem(reason: string, now = new Date()): AiProblem | null {
+  const retryAt = now.getTime() + RECHECK_MS;
+
+  if (/usage limit|out of credits|spend (cap|limit)|quota exceeded/i.test(reason)) {
+    // "5:27 PM" today, or "Dec 31st, 2026 3:27 PM". Codex leaves out times it doesn't know.
+    const resetsAt = chrono.parseDate(reason.split(/try again at /i)[1] ?? "", now);
+    if (!resetsAt) {
+      return {
+        message: `${LIMIT_REACHED} Exo tries again every 15 minutes.`,
+        retryAt: now.getTime() + 15 * 60_000,
+      };
+    }
+    const isToday = resetsAt.toDateString() === now.toDateString();
+    return {
+      message: `${LIMIT_REACHED} It resets ${isToday ? "" : `${DAY.format(resetsAt)} `}at ${CLOCK.format(resetsAt)}.`,
+      // Codex names the minute, and the reset comes at some second of it
+      retryAt: Math.max(resetsAt.getTime() + RECHECK_MS, retryAt),
+    };
+  }
+  if (/upgrade to plus/i.test(reason)) {
+    return { message: "Your ChatGPT plan doesn’t include Codex. Plus and above do.", retryAt };
+  }
+  if (/sign in again/i.test(reason)) {
+    return {
+      message: "Codex is signed out. Run “codex login” and choose ChatGPT.",
+      retryAt,
+    };
+  }
+  if (/unknown feature flag/i.test(reason)) {
+    // One of NO_LOCAL_ACCESS_FLAGS is gone, so nothing was sent
+    return { message: "This version of Codex is too new for Exo. Update Exo.", retryAt };
   }
   if (
-    /not inside a trusted directory/i.test(message) ||
-    /--skip-git-repo-check was not specified/i.test(message)
+    /waiting for network|error sending request|\b(429|503) [A-Z]|at capacity|high demand/i.test(
+      reason,
+    )
   ) {
-    return "Codex blocked this run because the current directory is not trusted. Exo now passes --skip-git-repo-check automatically; if this persists, update Codex CLI and retry.";
+    return { message: "ChatGPT isn’t answering. Exo keeps trying.", retryAt };
   }
-  if (/unknown feature flag/i.test(message)) {
-    return `This Codex CLI version no longer recognizes a setting Exo uses to block file access, so the request was not run. Update Exo, or install an earlier Codex CLI (${MIN_CODEX_CLI_VERSION} or newer). Details: ${message}`;
-  }
-  return message;
+  return null;
 }
 
 function isUnsupportedModelError(message: string): boolean {
-  return (
-    /model is not supported when using Codex with a ChatGPT account/i.test(message) ||
-    /invalid_request_error/i.test(message) ||
-    /unsupported model/i.test(message) ||
-    /unknown model/i.test(message) ||
-    /claude-opus-4-6/i.test(message)
-  );
+  return /model is not supported|unsupported model|unknown model/i.test(message);
 }
 
-function parseCodexJsonl(stdout: string): {
-  text: string;
-  usage: {
-    input_tokens: number;
-    output_tokens: number;
-    cache_read_input_tokens: number;
-    cache_creation_input_tokens: number;
-  };
-} {
-  let lastText = "";
-  let usage: Record<string, number> = {};
-
-  const lines = stdout
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
-
-  for (const line of lines) {
+/** What Codex prints is one event per line. */
+function readEvents(stdout: string): unknown[] {
+  return stdout.split("\n").flatMap((line) => {
     try {
-      const evt = JSON.parse(line) as Record<string, unknown>;
-      if (evt.type === "item.completed") {
-        const item = evt.item as Record<string, unknown> | undefined;
-        if (item?.type === "agent_message" && typeof item.text === "string") {
-          lastText = item.text;
-        }
-      }
-      if (evt.type === "turn.completed") {
-        const evtUsage = evt.usage as Record<string, number> | undefined;
-        if (evtUsage) {
-          usage = evtUsage;
-        }
-      }
+      return [JSON.parse(line)];
     } catch {
-      // Ignore malformed JSONL rows.
+      return []; // Blank, or not an event
     }
-  }
+  });
+}
 
-  const fallback = stdout.trim();
-  return {
-    text: lastText || fallback,
+const FailureSchema = z.union([
+  z
+    .object({ type: z.literal("turn.failed"), error: z.object({ message: z.string() }) })
+    .transform(({ error }) => error.message),
+  z.object({ type: z.literal("error"), message: z.string() }).transform(({ message }) => message),
+]);
+
+/**
+ * Why a run failed, from Codex's own events. What it writes beside them, to stderr, can
+ * be about something else: 0.180.0 always puts a warning about approvals there.
+ */
+function readFailure(stdout: string): string | undefined {
+  return readEvents(stdout)
+    .flatMap((event) => {
+      const failure = FailureSchema.safeParse(event);
+      return failure.success ? [failure.data] : [];
+    })
+    .at(-1); // The ones before it are about attempts that were repeated
+}
+
+const AnswerSchema = z.object({
+  type: z.literal("item.completed"),
+  item: z.object({ type: z.literal("agent_message"), text: z.string() }),
+});
+const UsageSchema = z.object({
+  type: z.literal("turn.completed"),
+  usage: z.object({
+    input_tokens: z.number().default(0),
+    output_tokens: z.number().default(0),
+    cached_input_tokens: z.number().default(0),
+  }),
+});
+
+function readAnswer(stdout: string): CodexExecResult {
+  const result: CodexExecResult = {
+    text: "",
     usage: {
-      input_tokens: usage.input_tokens || 0,
-      output_tokens: usage.output_tokens || 0,
-      // Codex exposes cached_input_tokens; map to read-cache field for shared reporting.
-      cache_read_input_tokens: usage.cached_input_tokens || 0,
+      input_tokens: 0,
+      output_tokens: 0,
+      cache_read_input_tokens: 0,
       cache_creation_input_tokens: 0,
     },
   };
+  for (const event of readEvents(stdout)) {
+    const answer = AnswerSchema.safeParse(event);
+    if (answer.success) result.text = answer.data.item.text;
+    const turn = UsageSchema.safeParse(event);
+    if (turn.success) {
+      const { cached_input_tokens, ...usage } = turn.data.usage;
+      // Codex exposes cached_input_tokens; map to read-cache field for shared reporting.
+      result.usage = { ...result.usage, ...usage, cache_read_input_tokens: cached_input_tokens };
+    }
+  }
+  return result;
 }

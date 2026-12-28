@@ -234,7 +234,9 @@ export function installApp(testInfo: TestInfo, googlePort: number) {
         EXO_INBOX_DESIGN: look,
         EXO_MAIN: APP,
         GOOGLE_PORT: String(googlePort),
-        // Nobody is signed in here, so no plan or key is used up by the test
+        // Nobody is signed in here, so no plan or key is used up by the test. A test
+        // that needs answers puts its own `codex` into the folder.
+        PATH: [folder, env.PATH].join(path.delimiter),
         CODEX_HOME: folder,
         ANTHROPIC_API_KEY: "",
       },

@@ -1,6 +1,8 @@
 import { EmailAnalyzer } from "./email-analyzer";
 import { ArchiveReadyAnalyzer } from "./archive-ready-analyzer";
 import { emailsMissingAsk, findAsk } from "./ask-finder";
+import { getAiProblem, onAiProblemChange } from "./ai-problem";
+import { networkMonitor } from "./network-monitor";
 import {
   getEmail,
   getEmailsByThread,
@@ -65,6 +67,8 @@ interface PrefetchTask {
   threadId?: string; // Used for archive-ready tasks
   accountId?: string; // Used for archive-ready deduplication
   priority: number; // Lower = higher priority
+  /** How often it went back in line because AI wasn't working. */
+  setbacks?: number;
 }
 
 export interface AgentDraftItem {
@@ -126,6 +130,7 @@ class PrefetchService {
   // The user's plan has a usage limit, so older emails still to be read for what
   // their sender wants are caught up on over several starts, not all at once.
   private static readonly MAX_OLDER_ASKS_PER_START = 20;
+  private static readonly MAX_SETBACKS = 5;
   private agentDraftBacklog: PrefetchTask[] = [];
   private activeAgentDraftCount = 0;
   private agentDraftItems = new Map<string, AgentDraftItem>(); // emailId -> status
@@ -154,6 +159,23 @@ class PrefetchService {
   private lastProgressEmit = 0;
   private progressEmitPending = false;
   private static readonly PROGRESS_THROTTLE_MS = 1000; // At most once per second
+
+  constructor() {
+    const goOn = () => {
+      void this.processQueue();
+      this.drainAgentDraftBacklog();
+    };
+    onAiProblemChange(goOn);
+    networkMonitor.on("online", goOn);
+  }
+
+  /**
+   * While every request would fail, what is in line stays there. Trying it anyway
+   * would leave one email after the other unsorted until the next start.
+   */
+  private isAiAway(): boolean {
+    return getAiProblem() !== null || !networkMonitor.isOnline;
+  }
 
   private buildEAPromptSuffix(eaConfig: {
     enabled: boolean;
@@ -627,6 +649,7 @@ When you see emails in a thread where ${eaName} is coordinating scheduling with 
       log.info(`[PERF] processQueue SKIPPED (already running)`);
       return;
     }
+    if (this.isAiAway()) return;
 
     const t0 = performance.now();
     log.info(`[PERF] processQueue START, queue length=${this.queue.length}`);
@@ -662,7 +685,7 @@ When you see emails in a thread where ${eaName} is coordinating scheduling with 
       let lastSortedLength = this.queue.length;
       this.queue.sort((a, b) => a.priority - b.priority);
 
-      while (this.queue.length > 0) {
+      while (this.queue.length > 0 && !this.isAiAway()) {
         // Yield to event loop before each batch to let IPC handlers run
         await new Promise((resolve) => setImmediate(resolve));
 
@@ -725,6 +748,9 @@ When you see emails in a thread where ${eaName} is coordinating scheduling with 
             } catch (error) {
               log.error({ err: error }, `[Prefetch] Error processing task`);
             }
+            // Most tasks keep their failures to themselves, so this can't tell which one
+            // failed. Those that got something done skip it the second time.
+            if (getAiProblem() && this.mayGoAgain(task)) this.queue.push(task);
           }),
         );
 
@@ -767,6 +793,12 @@ When you see emails in a thread where ${eaName} is coordinating scheduling with 
     }
   }
 
+  /** Not forever, in case it is this email that AI can't cope with after all. */
+  private mayGoAgain(task: PrefetchTask): boolean {
+    task.setbacks = (task.setbacks ?? 0) + 1;
+    return task.setbacks <= PrefetchService.MAX_SETBACKS;
+  }
+
   private async processTask(task: PrefetchTask): Promise<void> {
     switch (task.type) {
       case "analysis":
@@ -779,7 +811,7 @@ When you see emails in a thread where ${eaName} is coordinating scheduling with 
         await this.processSenderProfile(task.emailId);
         break;
       case "agent-draft":
-        await this.processAgentDraft(task.emailId);
+        await this.processAgentDraft(task);
         break;
       case "archive-ready":
         await this.processArchiveReady(task.threadId || task.emailId, task.emailId);
@@ -999,6 +1031,7 @@ When you see emails in a thread where ${eaName} is coordinating scheduling with 
       }
     } catch (error) {
       log.error({ err: error }, `[Prefetch] Failed to analyze ${emailId}`);
+      if (getAiProblem()) return;
 
       // Still queue sender-profile even when analysis fails.
       // Extension enrichments (e.g. third-party services) don't depend on
@@ -1066,6 +1099,7 @@ When you see emails in a thread where ${eaName} is coordinating scheduling with 
 
       // Background mode: allow new lookups (this is the only place that should trigger API calls)
       await extensionHost.enrichEmail(email, threadEmails, { allowNewLookups: true });
+      if (getAiProblem()) return;
 
       this.processedSenderProfiles.add(senderEmail);
       this.processedExtensionEnrichments.add(emailId);
@@ -1150,7 +1184,8 @@ When you see emails in a thread where ${eaName} is coordinating scheduling with 
 
     while (
       this.agentDraftBacklog.length > 0 &&
-      this.activeAgentDraftCount < PrefetchService.MAX_CONCURRENT_AGENT_DRAFTS
+      this.activeAgentDraftCount < PrefetchService.MAX_CONCURRENT_AGENT_DRAFTS &&
+      !this.isAiAway()
     ) {
       const task = this.agentDraftBacklog.shift()!;
       this.activeAgentDraftCount++;
@@ -1163,7 +1198,7 @@ When you see emails in a thread where ${eaName} is coordinating scheduling with 
       }
       this.emitProgress();
 
-      this.processAgentDraft(task.emailId)
+      this.processAgentDraft(task)
         .catch((error) => {
           log.error({ err: error }, `[Prefetch] Agent draft pool error for ${task.emailId}`);
         })
@@ -1180,7 +1215,8 @@ When you see emails in a thread where ${eaName} is coordinating scheduling with 
    * The agent has access to tools like searchEmails, getSenderProfile, and generateDraft,
    * so it can research context before drafting.
    */
-  private async processAgentDraft(emailId: string): Promise<void> {
+  private async processAgentDraft(task: PrefetchTask): Promise<void> {
+    const { emailId } = task;
     // Force-queued items bypass the processedDrafts guard — the DB seed on startup
     // could re-add a previously-completed email to processedDrafts during the window
     // between forceQueueAgentDraft() clearing it and the task actually running.
@@ -1284,8 +1320,13 @@ When you see emails in a thread where ${eaName} is coordinating scheduling with 
       // after removeFromProcessedDrafts() has already cleared the email for re-queuing.
       const superseded = this.activeAgentTaskIds.get(emailId) !== taskId;
       if (!superseded) {
-        this.processedDrafts.add(emailId);
         this.activeAgentTaskIds.delete(emailId);
+        if (getAiProblem() && this.mayGoAgain(task)) {
+          if (isForceQueued) this.forceQueuedDrafts.add(emailId);
+          this.scheduleAgentDraft(task);
+          return;
+        }
+        this.processedDrafts.add(emailId);
         this.markAgentDraftDone(emailId, "failed");
       }
     }

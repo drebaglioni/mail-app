@@ -8,7 +8,8 @@ import type {
   AgentFrameworkConfig,
 } from "../types";
 import { createLogger } from "../../services/logger";
-import { getCodexAuthStatus, runCodexExec } from "../../services/codex-service";
+import { AiProblemError } from "../../services/ai-problem";
+import { findCodexProblem, runCodexExec } from "../../services/codex-service";
 
 const log = createLogger("codex-agent");
 
@@ -149,7 +150,8 @@ export class CodexAgentProvider implements AgentProvider {
       }
       const message = error instanceof Error ? error.message : String(error);
       log.error({ err: error }, `[CodexAgent] Run failed: ${message}`);
-      yield { type: "error", message };
+      const aiProblem = error instanceof AiProblemError ? error.problem : undefined;
+      yield { type: "error", message, aiProblem };
       return { state: "failed" };
     } finally {
       this.activeControllers.delete(params.taskId);
@@ -167,8 +169,7 @@ export class CodexAgentProvider implements AgentProvider {
   }
 
   async isAvailable(): Promise<boolean> {
-    const status = await getCodexAuthStatus(this.frameworkConfig.codex?.cliPath || "codex");
-    return status.cliAvailable && status.authenticated;
+    return (await findCodexProblem(this.frameworkConfig.codex?.cliPath)) === null;
   }
 }
 

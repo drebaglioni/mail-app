@@ -12,6 +12,7 @@ import {
   type ModelConfig,
   type ModelTier,
 } from "../../shared/types";
+import { useAiProblem } from "../hooks/useAiProblem";
 import { useAppStore, type Account } from "../store";
 import { Choice, Field, LongText, OnOff, Setting, useSettings } from "./Setting";
 
@@ -261,6 +262,7 @@ export function AiSettings() {
       if (!result.success) throw new Error(result.error ?? "ChatGPT didn’t answer.");
     },
   });
+  const problem = useAiProblem();
   if (!settings) return null;
 
   const change = async (changes: Partial<Config>) => {
@@ -285,8 +287,9 @@ export function AiSettings() {
       {provider === "codex" ? (
         <>
           <Setting
-            name="Sign-in"
+            name="Status"
             about={
+              problem ??
               test.error?.message ??
               (plan.data && !plan.data.authenticated && (
                 <>
@@ -299,9 +302,11 @@ export function AiSettings() {
               <span>
                 {!plan.data
                   ? "Checking"
-                  : plan.data.authenticated
-                    ? "Signed in with your plan"
-                    : "Not signed in"}
+                  : problem
+                    ? "Not working"
+                    : plan.data.authenticated
+                      ? "Signed in with your plan"
+                      : "Not signed in"}
               </span>
               <button disabled={test.isPending} onClick={() => test.mutate()}>
                 {test.isPending ? "Testing" : test.isSuccess ? "Works" : "Test"}

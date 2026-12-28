@@ -50,6 +50,7 @@ All IPC is `ipcMain.handle` / `ipcRenderer.invoke` (request-response). The chann
 | `analysis:*` | `analysis.ipc.ts` | Email analysis (needs-reply detection) |
 | `drafts:*` | `drafts.ipc.ts` | Draft generation, refinement, pipeline |
 | `settings:*` | `settings.ipc.ts` | Config, prompts, EA settings, agent config, LLM usage |
+| `settings:ai-problem` | `ai-problem.ipc.ts` | Why AI can't answer at the moment. Background work waits until it can |
 | `agent:*` | `agent.ipc.ts` | Agent chat, task management |
 | `extensions:*` | `extensions.ipc.ts` | Extension panels, enrichments |
 | `prefetch:*` | `prefetch.ipc.ts` | Background prefetch status, manual triggers |

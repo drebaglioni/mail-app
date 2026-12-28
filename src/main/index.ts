@@ -22,6 +22,7 @@ import { registerGmailIpc } from "./ipc/gmail.ipc";
 import { registerAnalysisIpc } from "./ipc/analysis.ipc";
 import { registerDraftsIpc } from "./ipc/drafts.ipc";
 import { registerSettingsIpc, getConfig } from "./ipc/settings.ipc";
+import { registerAiProblemIpc } from "./ipc/ai-problem.ipc";
 import { registerSyncIpc, getEmailSyncService } from "./ipc/sync.ipc";
 import { registerPrefetchIpc } from "./ipc/prefetch.ipc";
 import { registerExtensionsIpc } from "./ipc/extensions.ipc";
@@ -475,6 +476,7 @@ app.whenReady().then(async () => {
   registerAnalysisIpc();
   registerDraftsIpc();
   registerSettingsIpc();
+  registerAiProblemIpc();
   registerSyncIpc();
   registerPrefetchIpc();
   registerExtensionsIpc();

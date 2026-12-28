@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useState, useCallback, useRef } from "react";
-import { useQuery } from "@tanstack/react-query";
 import {
   useAppStore,
   selectAdvanceThreads,
@@ -33,6 +32,7 @@ import { AnalysisOverrideLearnedToast } from "./components/AnalysisOverrideLearn
 import { SnoozeMenu } from "./components/SnoozeMenu";
 import { FindBar } from "./components/FindBar";
 import { registerBundledExtensions } from "./extensions";
+import { useAiProblem } from "./hooks/useAiProblem";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useSearchResults } from "./hooks/useSearchResults";
 import {
@@ -1329,17 +1329,9 @@ export default function App() {
     }
   }, [needsSetup, initializeSync]);
 
-  // Background AI work only logs its failures, so a missing sign-in would look
-  // like Exo quietly doing nothing. The user fixes it in a terminal, so poll
-  // faster while it's broken to clear the banner soon after.
-  const { data: aiProblem } = useQuery({
-    queryKey: ["ai-problem"],
-    queryFn: async () => {
-      const result: IpcResponse<string | null> = await window.api.settings.aiProblem();
-      return result.success ? result.data : null;
-    },
-    refetchInterval: (query) => (query.state.data ? 10_000 : 5 * 60_000),
-  });
+  // Background AI work only logs its failures, so without this Exo would look
+  // like it is quietly doing nothing.
+  const aiProblem = useAiProblem();
 
   // Fetch scheduled messages list for the dropdown
   const fetchScheduledMessages = useCallback(async () => {
@@ -1591,7 +1583,7 @@ export default function App() {
           {reauthingAccountId === account.id ? "Finish in your browser" : "is signed out"}
         </Banner>
       ))}
-      {aiProblem && (
+      {aiProblem && isOnline && (
         <Banner action={{ label: "Settings", run: () => setShowSettings(true, "agents") }}>
           <strong>AI is off.</strong> {aiProblem}
         </Banner>

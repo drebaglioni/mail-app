@@ -12,6 +12,14 @@ export type AgentTaskState =
   | "failed"
   | "cancelled";
 
+/** Something that keeps AI from answering anything, such as a plan that is used up. */
+export interface AiProblem {
+  /** What it is, and what the user can do about it if there is something. */
+  message: string;
+  /** It won't be over before this. */
+  retryAt: number;
+}
+
 export type AgentEvent =
   | { type: "text_delta"; text: string }
   | { type: "user_message"; text: string }
@@ -32,7 +40,7 @@ export type AgentEvent =
       input: unknown;
       description: string;
     }
-  | { type: "error"; message: string }
+  | { type: "error"; message: string; aiProblem?: AiProblem }
   | { type: "done"; summary: string };
 
 export type ScopedAgentEvent = AgentEvent & {

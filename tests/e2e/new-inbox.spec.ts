@@ -383,6 +383,12 @@ test.describe("New inbox", () => {
       await page.keyboard.press("e");
     }
     await expect(waiting()).toHaveCount(0);
+
+    // One email of the sample mail was never sorted, so nobody knows about that one
+    await expect(title()).toHaveText("1 email not sorted yet");
+    await row("Q3 Quarterly Report").click();
+    await page.keyboard.press("e");
+    await page.keyboard.press("Escape");
     await expect(title()).toHaveText("No replies needed");
     await takeScreenshot(app, page, "new-inbox-clear");
   });

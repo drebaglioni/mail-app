@@ -25,6 +25,7 @@ import { generateDraftForEmail, generateForwardForEmail } from "../services/draf
 import { saveDraftAndSync } from "../services/gmail-draft-sync";
 import { DEFAULT_STYLE_PROMPT } from "../../shared/types";
 import { populatePrivateProviderConfig } from "./private-providers-main";
+import { setAiProblem } from "../services/ai-problem";
 import { recordAgentSessionStart } from "../services/llm-service";
 import { createLogger } from "../services/logger";
 
@@ -432,6 +433,10 @@ export class AgentCoordinator {
 
       // Accumulate events for later persistence
       this.taskEvents.get(taskId)?.push(agentEvent);
+
+      // The worker keeps track of this only for itself
+      if (agentEvent.type === "error" && agentEvent.aiProblem) setAiProblem(agentEvent.aiProblem);
+      if (agentEvent.type === "done" && agentEvent.providerId === "codex-agent") setAiProblem(null);
 
       // Close port on terminal state events from the orchestrator.
       // Do NOT close on "done" — the orchestrator emits a final "state" event
