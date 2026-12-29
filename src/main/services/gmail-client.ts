@@ -266,8 +266,12 @@ export class GmailClient {
     );
   }
 
+  hasBundledCredentials(): boolean {
+    return BUNDLED_CREDENTIALS !== null;
+  }
+
   hasCredentials(): boolean {
-    return BUNDLED_CREDENTIALS !== null || existsSync(getCredentialsFile());
+    return this.hasBundledCredentials() || existsSync(getCredentialsFile());
   }
 
   get isConnected(): boolean {

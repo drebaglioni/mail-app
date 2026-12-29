@@ -58,6 +58,10 @@
   font-size: 13px;
   line-height: 20px;
 }
+/* What went wrong is no side note */
+[data-look="new"] .exo-settings-body p[class*="text-red-"]:not(.inbox-setting *) {
+  color: var(--ink);
+}
 [data-look="new"] .exo-settings-body :is(.exo-text-primary, .font-medium, strong) {
   color: var(--ink);
   font-size: 15px;
@@ -274,4 +278,7 @@
 }
 [data-look="new"] .exo-setup li.inbox-row {
   pointer-events: none;
+}
+[data-look="new"] .exo-setup .exo-settings-body button + button {
+  margin-left: 20px;
 }

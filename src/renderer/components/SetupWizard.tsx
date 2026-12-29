@@ -1,6 +1,6 @@
 import { OnOff } from "../inbox/Setting";
-import { useState, useEffect, useCallback } from "react";
-import { type IpcResponse } from "../../shared/types";
+import { useState, useEffect, useCallback, type ReactNode } from "react";
+import { type GmailAuthStatus, type IpcResponse } from "../../shared/types";
 import { reconfigurePostHog } from "../services/posthog";
 import { useAppStore } from "../store";
 
@@ -15,6 +15,38 @@ interface ExtensionAuthInfo {
   displayName: string;
   needsAuth: boolean;
   authType: "extension" | "agent";
+}
+
+// For an app that only its owner uses, Google asks for no review, shows no warning
+// and doesn't end the sign-in after 7 days. Its menus don't lead to this page.
+const GOOGLE_KEYS_URL =
+  "https://console.cloud.google.com/auth/overview/personal?apis=ws&clientType=desktop";
+
+const GOOGLE_SERVICES_URL =
+  "https://console.cloud.google.com/flows/enableapi?apiid=gmail.googleapis.com,calendar-json.googleapis.com";
+
+/** Google answers with a code or a paragraph for developers. */
+function explain(error: string): ReactNode {
+  if (error.includes("invalid_client")) {
+    return "Google didn’t accept these keys. Change them and try again.";
+  }
+  if (error.includes("it is disabled")) {
+    return (
+      <>
+        Gmail is still off for these keys.{" "}
+        <a
+          href={GOOGLE_SERVICES_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline"
+        >
+          Turn it on
+        </a>{" "}
+        and try again in a minute.
+      </>
+    );
+  }
+  return error;
 }
 
 const STEP_NAMES: Record<Step, { name: string; about: string }> = {
@@ -50,19 +82,15 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
 
   // Check what's already configured and skip to the right step.
   useEffect(() => {
-    (
-      window.api.gmail.checkAuth() as Promise<
-        IpcResponse<{ hasCredentials: boolean; hasTokens: boolean }>
-      >
-    )
+    (window.api.gmail.checkAuth() as Promise<IpcResponse<GmailAuthStatus>>)
       .then((authResult) => {
         if (authResult.success) {
           // Fork policy: don't gate the setup wizard on LLM provider config.
           // The user can add Anthropic/Ollama/Exa keys later via Settings.
-          const { hasCredentials, hasTokens } = authResult.data;
+          const { needsOwnKeys, hasCredentials, hasTokens } = authResult.data;
 
           const flow: Step[] = [];
-          if (!hasCredentials) flow.push("credentials");
+          if (needsOwnKeys) flow.push("credentials");
           if (!hasTokens) flow.push("oauth");
           flow.push("extensions");
           flow.push("analytics");
@@ -273,27 +301,30 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
                   <li>
                     Open{" "}
                     <a
-                      href="https://console.cloud.google.com/apis/credentials"
+                      href={GOOGLE_KEYS_URL}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="underline hover:no-underline"
                     >
-                      Google Cloud Console
-                    </a>
+                      Google’s setup page
+                    </a>{" "}
+                    with the account you want in Exo
                   </li>
-                  <li>Create a project</li>
-                  <li>Turn on the Gmail API and the Google Calendar API</li>
-                  <li>Under Credentials, create an OAuth client ID for a desktop app</li>
-                  <li>Paste its ID and secret here</li>
+                  <li>Keep “Desktop app”, leave the AI agent box empty and continue</li>
+                  <li>Copy the ID and secret here. Google shows the secret only once</li>
                 </ol>
               </div>
 
               <div className="space-y-4 mb-6">
                 <div>
-                  <label className="block text-sm font-medium exo-text-secondary mb-1">
+                  <label
+                    htmlFor="google-client-id"
+                    className="block text-sm font-medium exo-text-secondary mb-1"
+                  >
                     Client ID
                   </label>
                   <input
+                    id="google-client-id"
                     type="text"
                     value={googleClientId}
                     onChange={(e) => setGoogleClientId(e.target.value)}
@@ -302,10 +333,14 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium exo-text-secondary mb-1">
+                  <label
+                    htmlFor="google-client-secret"
+                    className="block text-sm font-medium exo-text-secondary mb-1"
+                  >
                     Client Secret
                   </label>
                   <input
+                    id="google-client-secret"
                     type="password"
                     value={googleClientSecret}
                     onChange={(e) => setGoogleClientSecret(e.target.value)}
@@ -337,7 +372,9 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
               <h2 className="text-2xl font-bold exo-text-primary mb-4">Authorize Gmail access</h2>
               <p className="exo-text-secondary mb-6">
                 {isNewLook
-                  ? "Your browser opens. Google asks you to let Exo read and send your mail, and see your calendar."
+                  ? visibleSteps.includes("credentials")
+                    ? "Your browser opens. Use the account you got the keys with, and tick every box, so Exo can read and send your mail and see your calendar."
+                    : "Your browser opens. Google asks you to let Exo read and send your mail, and see your calendar."
                   : "Click the button below to authorize Exo to read your emails and create drafts. A browser window will open for you to sign in with Google."}
               </p>
 
@@ -350,7 +387,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
 
               {error && (
                 <div className="p-3 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-lg mb-4">
-                  <p className="text-sm text-red-800 dark:text-red-300">{error}</p>
+                  <p className="text-sm text-red-800 dark:text-red-300">{explain(error)}</p>
                 </div>
               )}
 
@@ -368,13 +405,25 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
                     : "Authorize with Google"}
               </button>
 
-              {isLoading && (
+              {isLoading ? (
                 <button
                   onClick={handleCancelOAuth}
                   className="w-full mt-2 py-2 text-sm exo-text-secondary hover:text-[var(--exo-text-primary)] transition-colors"
                 >
                   Cancel
                 </button>
+              ) : (
+                visibleSteps.includes("credentials") && (
+                  <button
+                    onClick={() => {
+                      setError(null);
+                      setStep("credentials");
+                    }}
+                    className="w-full mt-2 py-2 text-sm exo-text-secondary hover:text-[var(--exo-text-primary)] transition-colors"
+                  >
+                    Change keys
+                  </button>
+                )
               )}
             </>
           )}

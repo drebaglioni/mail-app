@@ -40,12 +40,7 @@ type Message = {
   /** A text file that came with it. */
   file?: { name: string; text: string };
 };
-type Mood =
-  | "answers"
-  | "says nothing"
-  | "hangs up"
-  | "hangs up while confirming it"
-  | "has ended the sign-in";
+type Mood = "answers" | "says nothing" | "hangs up" | "hangs up while confirming it" | "refuses";
 
 const encoded = (text: string) => ({
   size: text.length,
@@ -108,6 +103,7 @@ export async function startGoogle(first: Message) {
   const waiting: ServerResponse[] = [];
   let mood: Mood = "answers";
   let hangsUpOn = "";
+  let refusal = { on: "", status: 0, error: {} };
 
   const answerTo = (url: string): object => {
     const { pathname, searchParams } = new URL(url, "http://google");
@@ -155,9 +151,9 @@ export async function startGoogle(first: Message) {
     asked.push(url);
     if (mood === "hangs up" && url.includes(hangsUpOn)) return void request.socket.destroy();
     if (mood === "says nothing") return void waiting.push(response);
-    if (mood === "has ended the sign-in") {
-      response.writeHead(401, { "content-type": "application/json" });
-      return void response.end('{"error":{"code":401,"message":"Invalid Credentials"}}');
+    if (mood === "refuses" && url.includes(refusal.on)) {
+      response.writeHead(refusal.status, { "content-type": "application/json" });
+      return void response.end(JSON.stringify({ error: refusal.error }));
     }
     const body = await bodyOf(request);
     if (url.includes("/messages/send")) {
@@ -174,6 +170,11 @@ export async function startGoogle(first: Message) {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (address === null || typeof address === "string") throw new Error("No port");
+
+  const refuse = (on: string, status: number, error: string | object) => {
+    mood = "refuses";
+    refusal = { on, status, error };
+  };
 
   return {
     port: address.port,
@@ -198,9 +199,9 @@ export async function startGoogle(first: Message) {
     hangUpWhileConfirming: () => {
       mood = "hangs up while confirming it";
     },
-    endSignIn: () => {
-      mood = "has ended the sign-in";
-    },
+    /** Whatever has this in its address, with an error in Google's own words. */
+    refuse,
+    endSignIn: () => refuse("", 401, { code: 401, message: "Invalid Credentials" }),
     stop: () => {
       server.closeAllConnections();
       server.close();
@@ -208,8 +209,11 @@ export async function startGoogle(first: Message) {
   };
 }
 
-/** The app, signed in to one account, with a folder for its data that nothing else uses. */
-export function installApp(testInfo: TestInfo, googlePort: number) {
+/**
+ * The app with a folder for its data that nothing else uses, signed in to one account
+ * unless it's to start like on a new computer.
+ */
+export function installApp(testInfo: TestInfo, googlePort: number, { isNew = false } = {}) {
   const folder = testInfo.outputPath("app");
   const saved = (name: string) => path.join(folder, ".dev-data", name);
   mkdirSync(saved("."), { recursive: true });
@@ -218,9 +222,11 @@ export function installApp(testInfo: TestInfo, googlePort: number) {
     '{"name":"exo-start","version":"1.0.0","main":"main.cjs"}',
   );
   writeFileSync(path.join(folder, "main.cjs"), MAIN);
-  writeFileSync(saved("credentials.json"), '{"client_id":"id","client_secret":"secret"}');
-  const signIn = { access_token: "old", refresh_token: "lasting", expiry_date: 1 };
-  writeFileSync(saved("tokens.json"), JSON.stringify(signIn));
+  if (!isNew) {
+    writeFileSync(saved("credentials.json"), '{"client_id":"id","client_secret":"secret"}');
+    const signIn = { access_token: "old", refresh_token: "lasting", expiry_date: 1 };
+    writeFileSync(saved("tokens.json"), JSON.stringify(signIn));
+  }
 
   const start = async (look: "new" | "classic" = "new"): Promise<ElectronApplication> => {
     const env = { ...process.env };

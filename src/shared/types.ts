@@ -974,6 +974,13 @@ export type IpcResponse<T> =
 // Onboarding Types
 // ============================================
 
+export interface GmailAuthStatus {
+  /** This build has no Google keys of its own, so the user has to bring theirs. */
+  needsOwnKeys: boolean;
+  hasCredentials: boolean;
+  hasTokens: boolean;
+}
+
 export interface OnboardingSyncResult {
   accountId: string;
   email: string;

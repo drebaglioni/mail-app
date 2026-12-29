@@ -190,6 +190,16 @@ Choose ChatGPT when signing in. Exo refuses to run if Codex is signed in with an
 npm run dev
 ```
 
+### 4. Connect Gmail
+
+This version has no Google keys of its own, so the first start asks for yours. They're free:
+
+1. Open [Google's setup page](https://console.cloud.google.com/auth/overview/personal?apis=ws&clientType=desktop) with the account you want in Exo.
+2. Keep "Desktop app", leave the AI agent box empty and continue.
+3. Copy the ID and secret into Exo. Google shows the secret only once.
+
+These keys work only for the account that made them. To build keys into the app instead, set `MAIN_VITE_GOOGLE_CLIENT_ID` and `MAIN_VITE_GOOGLE_CLIENT_SECRET` in `.env`.
+
 ### Demo Mode (no API keys needed)
 
 ```bash

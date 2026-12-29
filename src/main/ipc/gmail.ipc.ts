@@ -2,7 +2,7 @@ import { ipcMain } from "electron";
 import { GmailClient } from "../services/gmail-client";
 import { getEmail, saveAccount, getAccounts } from "../db";
 import { getEmailSyncService } from "./sync.ipc";
-import type { IpcResponse, DashboardEmail } from "../../shared/types";
+import type { IpcResponse, DashboardEmail, GmailAuthStatus } from "../../shared/types";
 import { DEMO_INBOX_EMAILS, DEMO_EXPECTED_ANALYSIS } from "../demo/fake-inbox";
 import { createLogger } from "../services/logger";
 
@@ -38,18 +38,24 @@ function resolveTargetAccountId(accountId?: string): string {
 export function registerGmailIpc(): void {
   // Check authentication status. The first screen waits for this, so it only
   // looks at what is saved.
-  ipcMain.handle(
-    "gmail:check-auth",
-    async (): Promise<IpcResponse<{ hasCredentials: boolean; hasTokens: boolean }>> => {
-      if (useFakeData) return { success: true, data: { hasCredentials: true, hasTokens: true } };
-
-      const client = new GmailClient();
+  ipcMain.handle("gmail:check-auth", async (): Promise<IpcResponse<GmailAuthStatus>> => {
+    if (useFakeData) {
       return {
         success: true,
-        data: { hasCredentials: client.hasCredentials(), hasTokens: client.hasTokens() },
+        data: { needsOwnKeys: false, hasCredentials: true, hasTokens: true },
       };
-    },
-  );
+    }
+
+    const client = new GmailClient();
+    return {
+      success: true,
+      data: {
+        needsOwnKeys: !client.hasBundledCredentials(),
+        hasCredentials: client.hasCredentials(),
+        hasTokens: client.hasTokens(),
+      },
+    };
+  });
 
   // Save credentials
   ipcMain.handle(
